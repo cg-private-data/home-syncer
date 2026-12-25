@@ -1,0 +1,45 @@
+# OS / editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+*.iml
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+keystore.properties
+
+# Python / server
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Local databases, uploads, and logs
+*.db
+*.db-wal
+*.db-shm
+data/
+*.log
+replay_pid*.log
+hs_err_pid*.log
+*.hprof
+
+# Android / Gradle
+.gradle/
+build/
+.kotlin/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
