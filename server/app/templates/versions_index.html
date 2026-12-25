@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Version History — Home Syncer{% endblock %}
+{% block topmeta %}{{ files|length }} versioned file{{ '' if files|length == 1 else 's' }}{% endblock %}
+{% block content %}
+<section class="hero hero-compact">
+  <div class="hero-copy">
+    <p class="eyebrow"><span class="eyebrow-line"></span>Time machine</p>
+    <h1 class="display">Version history</h1>
+    <p class="lede">Every change creates a new take while the earlier ones stay intact. Open a file to preview, restore or download any version.</p>
+  </div>
+</section>
+
+{% if files %}
+<div class="rev-list">
+  {% for f in files %}
+  {% set kind = f|media_label %}
+  {% set name = f.original_path|basename %}
+  <a class="rev-card" href="/files/{{ f.id }}/versions">
+    <div class="rev-count">
+      <span class="rev-number" aria-hidden="true">{{ f.version_count }}</span>
+      <span class="rev-count-label"><span class="sr-only">{{ f.version_count }} versions</span><span aria-hidden="true">versions</span></span>
+    </div>
+    <div class="rev-thumb">
+      {% if kind == 'Photo' %}
+      <img src="/files/{{ f.id }}/download" alt="" loading="lazy" decoding="async">
+      {% else %}
+      <span class="rev-glyph">
+        {% if kind == 'Video' %}{{ icon('film', 24, 1.5) }}{% elif kind == 'Audio' %}{{ icon('music', 24, 1.5) }}{% else %}{{ icon('file', 24, 1.5) }}{% endif %}
+      </span>
+      {% endif %}
+    </div>
+    <div class="rev-info">
+      <h2 class="rev-name">{{ name }}</h2>
+      <p class="rev-path">{{ f.original_path }}</p>
+      <div class="rev-meta">
+        <span class="meta-pill">{{ icon('smartphone', 12) }} {{ f.device_name }}</span>
+        <span class="meta-pill">{{ kind }}</span>
+        <span class="meta-text">{{ f.size|filesize }}</span>
+        <span class="meta-text">Last saved {{ f.created_at|saved_at }}</span>
+      </div>
+    </div>
+    <span class="rev-arrow" aria-hidden="true">{{ icon('arrow-right', 18) }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+  <div class="empty-icon" aria-hidden="true">{{ icon('layers', 30, 1.5) }}</div>
+  <h2 class="empty-title">No file has more than one version yet</h2>
+  <p class="empty-text">Change a synced file on your phone and the earlier copy stays right here, ready to restore or download.</p>
+  <a class="btn btn-secondary" href="/">{{ icon('arrow-left', 15) }} Back to Library</a>
+</div>
+{% endif %}
+{% endblock %}

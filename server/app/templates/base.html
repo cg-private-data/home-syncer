@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#12110f">
+  <title>{% block title %}Home Syncer{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='17' fill='%23e3863f'/%3E%3Cpath d='M18 31a14 14 0 0 1 24.5-8M46 33a14 14 0 0 1-24.5 8' fill='none' stroke='%231a120c' stroke-width='5.5' stroke-linecap='round'/%3E%3Cpath d='M42.5 14v9.5H33M21.5 50v-9.5H31' fill='none' stroke='%231a120c' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preload" href="/static/fonts/InstrumentSans-400-700-normal-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/InstrumentSerif-400-normal-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="ambient" aria-hidden="true">
+    <span class="ambient-orb orb-1"></span>
+    <span class="ambient-orb orb-2"></span>
+    <span class="ambient-grain"></span>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Home Syncer — Library">
+        <svg class="brand-mark" width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
+          <defs>
+            <linearGradient id="brand-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#f6b27b"/>
+              <stop offset="0.55" stop-color="#e68d47"/>
+              <stop offset="1" stop-color="#cf7128"/>
+            </linearGradient>
+          </defs>
+          <rect width="38" height="38" rx="11.5" fill="url(#brand-grad)"/>
+          <rect x="0.5" y="0.5" width="37" height="37" rx="11" fill="none" stroke="rgba(255,255,255,0.28)"/>
+          <path d="M11 18.6a8.4 8.4 0 0 1 14.6-4.8M27 19.4a8.4 8.4 0 0 1-14.6 4.8" fill="none" stroke="#1c130c" stroke-width="2.7" stroke-linecap="round"/>
+          <path d="M25.4 8.8v5.2h-5.2M12.6 29.2V24h5.2" fill="none" stroke="#1c130c" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="brand-text">
+          <span class="brand-name">Home Syncer</span>
+          <span class="brand-tag">Private media archive</span>
+        </span>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <a href="/" class="nav-link{{ ' active' if active == 'library' else '' }}"{% if active == 'library' %} aria-current="page"{% endif %}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>
+          <span>Library</span>
+        </a>
+        <a href="/versions" class="nav-link{{ ' active' if active == 'versions' else '' }}"{% if active == 'versions' %} aria-current="page"{% endif %}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5v5h5"/><path d="M4.4 13.2a8 8 0 1 0 2.1-7.1L3.5 9.5"/><path d="M12 8v4.4l3 1.8"/></svg>
+          <span>Version History</span>
+        </a>
+        <a href="/devices" class="nav-link{{ ' active' if active == 'devices' else '' }}"{% if active == 'devices' %} aria-current="page"{% endif %}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M11 18.4h2"/></svg>
+          <span>Devices</span>
+        </a>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="topmeta">{% block topmeta %}{% endblock %}</div>
+        <span class="server-badge"><span class="pulse-dot" aria-hidden="true"></span>Server online</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="page">
+    <main id="main">
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="footer">
+      <span class="footer-brand">
+        <svg width="16" height="16" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="11.5" fill="#e3863f"/><path d="M11 18.6a8.4 8.4 0 0 1 14.6-4.8M27 19.4a8.4 8.4 0 0 1-14.6 4.8" fill="none" stroke="#1c130c" stroke-width="2.7" stroke-linecap="round"/></svg>
+        Home Syncer — your media stays on your own network.
+      </span>
+      <span class="footer-tag">Private &middot; Direct &middot; Yours</span>
+    </footer>
+  </div>
+
+  <dialog class="hs-dialog" id="hs-dialog" aria-labelledby="hs-dialog-title">
+    <div class="dialog-card">
+      <div class="dialog-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5L2.5 20h19z"/><path d="M12 9.5v4.8"/><circle cx="12" cy="17.1" r="0.9" fill="currentColor" stroke="none"/></svg>
+      </div>
+      <h2 class="dialog-title" id="hs-dialog-title">Are you sure?</h2>
+      <p class="dialog-body" id="hs-dialog-body"></p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" id="hs-dialog-cancel">Cancel</button>
+        <button class="btn btn-primary" type="button" id="hs-dialog-confirm">Confirm</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast-stack" id="hs-toasts" role="status" aria-live="polite"></div>
+
+  <script>
+  (function () {
+    var dialog = document.getElementById('hs-dialog');
+    var titleEl = document.getElementById('hs-dialog-title');
+    var bodyEl = document.getElementById('hs-dialog-body');
+    var confirmBtn = document.getElementById('hs-dialog-confirm');
+    var cancelBtn = document.getElementById('hs-dialog-cancel');
+    var resolver = null;
+
+    function settle(value) {
+      if (!resolver) return;
+      var fn = resolver;
+      resolver = null;
+      if (dialog.open) dialog.close();
+      fn(value);
+    }
+    dialog.addEventListener('cancel', function (event) { event.preventDefault(); settle(false); });
+    dialog.addEventListener('click', function (event) { if (event.target === dialog) settle(false); });
+    cancelBtn.addEventListener('click', function () { settle(false); });
+    confirmBtn.addEventListener('click', function () { settle(true); });
+
+    window.hsConfirm = function (options) {
+      options = options || {};
+      titleEl.textContent = options.title || 'Are you sure?';
+      bodyEl.textContent = options.body || '';
+      confirmBtn.textContent = options.confirmLabel || 'Confirm';
+      var danger = !!options.danger;
+      confirmBtn.classList.toggle('btn-danger-solid', danger);
+      confirmBtn.classList.toggle('btn-primary', !danger);
+      if (resolver) settle(false);
+      if (!dialog.open) dialog.showModal();
+      if (danger) cancelBtn.focus(); else confirmBtn.focus();
+      return new Promise(function (resolve) { resolver = resolve; });
+    };
+
+    window.hsToast = function (message, kind) {
+      var stack = document.getElementById('hs-toasts');
+      var el = document.createElement('div');
+      el.className = 'toast' + (kind ? ' toast-' + kind : '');
+      var dot = document.createElement('span');
+      dot.className = 'toast-dot';
+      var text = document.createElement('span');
+      text.textContent = message;
+      el.appendChild(dot);
+      el.appendChild(text);
+      stack.appendChild(el);
+      requestAnimationFrame(function () { el.classList.add('show'); });
+      setTimeout(function () {
+        el.classList.remove('show');
+        setTimeout(function () { el.remove(); }, 300);
+      }, 3800);
+    };
+
+    window.hsJson = async function (url, method, body) {
+      try {
+        var res = await fetch(url, {
+          method: method,
+          headers: { 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined
+        });
+        if (res.ok) return { ok: true };
+        var msg = 'Request failed (' + res.status + ')';
+        try {
+          var data = await res.json();
+          if (data && data.detail) msg = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+        } catch (e) {}
+        return { ok: false, message: msg };
+      } catch (e) {
+        return { ok: false, message: 'Could not reach the server. Is it still running?' };
+      }
+    };
+  })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

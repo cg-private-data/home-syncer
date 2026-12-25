@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Devices — Home Syncer{% endblock %}
+{% block topmeta %}{{ devices|length }} paired device{{ '' if devices|length == 1 else 's' }}{% endblock %}
+{% block content %}
+{% if notice %}
+<div class="notice-banner" role="status">
+  <span class="notice-icon">{{ icon('check', 14) }}</span>
+  <span>{{ notice }}</span>
+  <button class="notice-close" type="button" aria-label="Dismiss" onclick="this.closest('.notice-banner').remove()">{{ icon('x', 14) }}</button>
+</div>
+{% endif %}
+
+<section class="hero hero-compact">
+  <div class="hero-copy">
+    <p class="eyebrow"><span class="eyebrow-line"></span>Companions</p>
+    <h1 class="display">Devices</h1>
+    <p class="lede">Paired phones and what they send you. Commands are queued on this PC and run the next time a phone checks in — usually within seconds.</p>
+  </div>
+</section>
+
+{% if devices_view %}
+<div class="device-list">
+  {% for d in devices_view %}
+  <section class="device-card{{ ' is-hidden-icon' if d.hidden_icon else '' }}" data-device="{{ d.id }}">
+    <header class="device-head">
+      <div class="device-avatar" aria-hidden="true">
+        {{ icon('smartphone', 26, 1.6) }}
+        <span class="status-dot dot-{{ d.status }}"></span>
+      </div>
+      <div class="device-id">
+        <div class="device-title-row">
+          <h2 class="device-name">{{ d.name }}</h2>
+          <span class="status-pill status-{{ d.status }}"><span class="status-dot dot-{{ d.status }}" aria-hidden="true"></span>{{ d.status_label }}</span>
+        </div>
+        <p class="device-meta">
+          <span>{{ icon('clock', 13) }} Last check-in {{ d.last_seen_at|humanize if d.last_seen_at else 'never' }}</span>
+          <span class="meta-dot" aria-hidden="true"></span>
+          <span>{{ icon('hard-drive', 13) }} {{ d.storage_used|filesize }} stored</span>
+          <span class="meta-dot" aria-hidden="true"></span>
+          <span class="pill {{ 'pill-hidden' if d.hidden_icon else 'pill-visible' }}">{{ icon('eye-off' if d.hidden_icon else 'eye', 12) }} {{ 'Icon hidden' if d.hidden_icon else 'Icon visible' }}</span>
+        </p>
+      </div>
+    </header>
+
+    <div class="device-grid">
+      <div class="device-panel">
+        <div class="panel-head">
+          <h3 class="panel-title">Sync rules</h3>
+          <span class="panel-note">What this phone sends automatically</span>
+        </div>
+        <div class="rule-toggles">
+          {% for media_type, label, icon_name in [('photo', 'Photos', 'image'), ('video', 'Video', 'film'), ('audio', 'Audio', 'music')] %}
+          <label class="rule-toggle">
+            <span class="rule-icon" aria-hidden="true">{{ icon(icon_name, 16) }}</span>
+            <span class="rule-label">{{ label }}</span>
+            <input type="checkbox" class="switch-input" data-rule="{{ media_type }}" {{ 'checked' if d.sync_rules[media_type] else '' }}>
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="device-panel">
+        <div class="panel-head">
+          <h3 class="panel-title">Remote commands</h3>
+          <span class="panel-note">Queued until the next check-in</span>
+        </div>
+        <div class="device-actions">
+          <button class="btn btn-primary btn-small" type="button" data-command="rescan" data-notice="Sync requested — the phone will scan at its next check-in.">{{ icon('zap', 15) }} Sync now</button>
+          <button class="btn btn-small" type="button" data-command="rescan" data-notice="Rescan requested — the phone will scan at its next check-in.">{{ icon('rescan', 15) }} Rescan</button>
+          {% if d.paused %}
+          <button class="btn btn-small" type="button" data-command="resume" data-notice="Resume requested — syncing restarts at the next check-in.">{{ icon('play', 14) }} Resume</button>
+          {% else %}
+          <button class="btn btn-small" type="button" data-command="pause" data-notice="Pause requested — syncing stops at the next check-in.">{{ icon('pause', 14) }} Pause</button>
+          {% endif %}
+          <button class="btn btn-small" type="button" data-command="unhide" data-notice="Unhide requested — the app icon returns at the next check-in.">{{ icon('eye', 15) }} Unhide icon</button>
+          <button class="btn btn-small btn-danger" type="button" data-forget>{{ icon('trash', 15) }} Forget device</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  {% endfor %}
+</div>
+<p class="footnote">{{ icon('info', 15) }} Actions are queued on this PC and run the next time the phone checks in — not instantly. Pausing never deletes files already in your Library.</p>
+{% else %}
+<div class="empty-state">
+  <div class="empty-icon" aria-hidden="true">{{ icon('smartphone', 30, 1.5) }}</div>
+  <h2 class="empty-title">No paired devices yet</h2>
+  <p class="empty-text">Install Home Syncer on your phone and open it once. It registers automatically with this PC and starts syncing your media.</p>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('.device-card').forEach(function (card) {
+  var id = card.dataset.device;
+
+  card.querySelectorAll('[data-command]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      var res = await window.hsJson('/devices/' + id + '/commands', 'POST', { type: btn.dataset.command });
+      if (res.ok) {
+        location.href = '/devices?notice=' + encodeURIComponent(btn.dataset.notice || 'Command queued.');
+      } else {
+        btn.disabled = false;
+        window.hsToast(res.message, 'error');
+      }
+    });
+  });
+
+  var forgetBtn = card.querySelector('[data-forget]');
+  forgetBtn.addEventListener('click', async function () {
+    if (forgetBtn.disabled) return;
+    var ok = await window.hsConfirm({
+      title: 'Forget this device?',
+      body: 'The phone is revoked immediately and stops syncing. Files already saved here stay in your Library and Version History.',
+      confirmLabel: 'Forget device',
+      danger: true
+    });
+    if (!ok) return;
+    forgetBtn.disabled = true;
+    var res = await window.hsJson('/devices/' + id + '/commands', 'POST', { type: 'forget' });
+    if (res.ok) {
+      location.href = '/devices?notice=' + encodeURIComponent('Device forgotten. Its files stay in your Library.');
+    } else {
+      forgetBtn.disabled = false;
+      window.hsToast(res.message, 'error');
+    }
+  });
+
+  card.querySelectorAll('[data-rule]').forEach(function (input) {
+    input.addEventListener('change', async function () {
+      var body = {};
+      body[input.dataset.rule] = input.checked;
+      var res = await window.hsJson('/devices/' + id + '/sync-rules', 'PATCH', body);
+      if (!res.ok) {
+        input.checked = !input.checked;
+        window.hsToast(res.message, 'error');
+        return;
+      }
+      var toggle = input.closest('.rule-toggle');
+      var label = toggle ? toggle.querySelector('.rule-label').textContent : 'Sync rule';
+      window.hsToast(label + (input.checked ? ' syncing on' : ' syncing off'), 'success');
+    });
+  });
+});
+</script>
+{% endblock %}

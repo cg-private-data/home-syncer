@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Library — Home Syncer{% endblock %}
+{% block topmeta %}{{ stats.total_files }} files &middot; {{ stats.total_bytes|filesize }}{% endblock %}
+{% block content %}
+<section class="hero hero-library">
+  <div class="hero-copy">
+    <p class="eyebrow"><span class="eyebrow-line"></span>Your archive</p>
+    <h1 class="display">Everything from your phone,<br><em>kept close.</em></h1>
+    <p class="lede">Photos, videos and voice notes sync from your paired phone straight to this PC. No third-party cloud, no compression, no fuss.</p>
+  </div>
+  <dl class="stats-strip" aria-label="Library overview">
+    <div class="stat">
+      <dt>Files stored</dt>
+      <dd>{{ stats.total_files }} files</dd>
+    </div>
+    <div class="stat">
+      <dt>Space used</dt>
+      <dd>{{ stats.total_bytes|filesize }}</dd>
+    </div>
+    <div class="stat">
+      <dt>Devices paired</dt>
+      <dd>{{ devices|length }} device{{ '' if devices|length == 1 else 's' }}</dd>
+    </div>
+    <div class="stat">
+      <dt>Last saved</dt>
+      <dd class="stat-time">{{ latest_at|humanize if latest_at else 'Not yet' }}</dd>
+    </div>
+  </dl>
+</section>
+
+<section class="toolbar" aria-label="Filter your library">
+  <form class="toolbar-form" method="get" action="/">
+    {% if range_ != 'all' %}<input type="hidden" name="range" value="{{ range_ }}">{% endif %}
+    <label class="search-box">
+      {{ icon('search', 17) }}
+      <input class="search-input" type="search" name="q" value="{{ q }}" placeholder="Search by file name or path…" aria-label="Search files">
+      {% if q %}
+      <a class="search-clear" href="/?range={{ range_ }}{% if device_id %}&amp;device_id={{ device_id }}{% endif %}" aria-label="Clear search">{{ icon('x', 14) }}</a>
+      {% endif %}
+    </label>
+    <div class="select-box">
+      {{ icon('smartphone', 15) }}
+      <select class="select" name="device_id" aria-label="Filter by device" onchange="this.form.submit()">
+        <option value="">All devices</option>
+        {% for d in devices %}
+        <option value="{{ d.id }}" {{ 'selected' if device_id == d.id else '' }}>{{ d.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-secondary search-submit" type="submit">Search</button>
+  </form>
+  <div class="segmented" role="group" aria-label="Filter by time">
+    {% for value, label in [('all', 'All time'), ('today', 'Today'), ('7d', '7 days'), ('30d', '30 days')] %}
+    <a class="segment{{ ' active' if range_ == value else '' }}" href="/?range={{ value }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if device_id %}&amp;device_id={{ device_id }}{% endif %}"{% if range_ == value %} aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="results-head">
+  <p class="results-count">
+    {% if filters_active %}
+    Showing <strong>{{ files|length }}</strong> of {{ all_count }} file{{ '' if all_count == 1 else 's' }}{% if q %} matching <span class="query-chip">&ldquo;{{ q }}&rdquo;</span>{% endif %}
+    {% else %}
+    <strong>{{ all_count }}</strong> file{{ '' if all_count == 1 else 's' }} in your library
+    {% endif %}
+  </p>
+  {% if filters_active %}
+  <a class="reset-link" href="/">{{ icon('x', 13) }} Clear filters</a>
+  {% endif %}
+</div>
+
+{% if files %}
+<div class="media-grid">
+  {% for f in files %}
+  {% set kind = f|media_label %}
+  {% set name = f.original_path|basename %}
+  <article class="media-card" data-kind="{{ kind|lower }}">
+    <a class="media-preview" href="/files/{{ f.id }}/download" target="_blank" rel="noopener" aria-label="Preview {{ name }}">
+      {% if kind == 'Photo' %}
+      <img src="/files/{{ f.id }}/download" alt="" loading="{{ 'eager' if loop.index0 < 8 else 'lazy' }}" decoding="async">
+      {% elif kind == 'Video' %}
+      <div class="media-art art-video">
+        <span class="play-orb">{{ icon('play', 22) }}</span>
+      </div>
+      {% elif kind == 'Audio' %}
+      <div class="media-art art-audio">
+        <span class="wave-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+      {% else %}
+      <div class="media-art art-file">
+        {{ icon('file', 38, 1.4) }}
+      </div>
+      {% endif %}
+      <span class="type-chip">
+        {% if kind == 'Photo' %}{{ icon('image', 13) }}{% elif kind == 'Video' %}{{ icon('film', 13) }}{% elif kind == 'Audio' %}{{ icon('music', 13) }}{% else %}{{ icon('file', 13) }}{% endif %}
+        {{ kind }}
+      </span>
+      <span class="preview-hint">{{ icon('eye', 14) }} Preview</span>
+    </a>
+    <div class="media-body">
+      <div class="media-title-row">
+        <h2 class="media-title"><a href="/files/{{ f.id }}/download" target="_blank" rel="noopener" title="{{ f.original_path }}">{{ name }}</a></h2>
+        <a class="icon-btn" href="/files/{{ f.id }}/download?download=1" title="Download original" aria-label="Download {{ name }}">{{ icon('download', 16) }}</a>
+      </div>
+      <p class="media-device" title="{{ f.device_name }}">{{ icon('smartphone', 13) }} <span>{{ f.device_name }}</span></p>
+      <div class="media-foot">
+        <span class="media-facts">{{ f.size|filesize }} <span class="sep">/</span> {{ f.created_at|humanize }}</span>
+        <a class="version-chip{{ ' multi' if f.version_count > 1 else '' }}" href="/files/{{ f.id }}/versions">
+          {{ icon('layers', 12) }} {{ f.version_count }} version{{ '' if f.version_count == 1 else 's' }}
+        </a>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+  <div class="empty-icon" aria-hidden="true">{{ icon('inbox', 30, 1.5) }}</div>
+  <h2 class="empty-title">No synced files yet</h2>
+  {% if filters_active %}
+  <p class="empty-text">Nothing matches these filters. Try a different search, device or time range.</p>
+  <a class="btn btn-primary" href="/">Clear filters</a>
+  {% else %}
+  <p class="empty-text">Open Home Syncer on your phone — it registers automatically and starts syncing photos, videos and audio to this PC.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
