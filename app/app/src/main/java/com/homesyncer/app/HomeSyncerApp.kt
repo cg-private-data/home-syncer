@@ -6,27 +6,48 @@ import com.homesyncer.app.data.AppDatabase
 import com.homesyncer.app.data.ServerEntity
 import com.homesyncer.app.recovery.IconHider
 import com.homesyncer.app.sync.SyncScheduler
+import com.homesyncer.app.util.ServerUrl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
+object DefaultServers {
+    val home: String
+        get() = ServerUrl.normalize(BuildConfig.DEFAULT_SERVER_URL) ?: BuildConfig.DEFAULT_SERVER_URL
+
+    val remote: String?
+        get() = ServerUrl.normalize(BuildConfig.DEFAULT_REMOTE_URL)?.takeIf { it != home }
+
+    /** Paired LAN and onion URLs point at the same PC and share one device registration. */
+    fun peer(url: String): String? {
+        val normalized = ServerUrl.normalize(url) ?: return null
+        val remoteUrl = remote ?: return null
+        return when (normalized) {
+            home -> remoteUrl
+            remoteUrl -> home
+            else -> null
+        }
+    }
+}
+
 object Bootstrap {
     private const val TAG = "HomeSyncerApp"
 
     /**
-     * Seeds servers with the build-time DEFAULT_SERVER_URL on first launch. Safe to
-     * call from the Application and from background workers.
+     * Seeds the LAN server as active and the remote onion server as inactive on
+     * first launch. Safe to call from the Application and from background workers.
      */
     suspend fun ensureSeeded(application: Application) {
         val dao = AppDatabase.getInstance(application).serverDao()
         if (dao.count() > 0) return
-        val url = com.homesyncer.app.util.ServerUrl.normalize(BuildConfig.DEFAULT_SERVER_URL)
-            ?: BuildConfig.DEFAULT_SERVER_URL
-        dao.addAndActivate(
-            ServerEntity(url = url, isActive = true, addedAt = System.currentTimeMillis())
-        )
-        Log.i(TAG, "server_seeded url=$url")
+        val now = System.currentTimeMillis()
+        val homeUrl = DefaultServers.home
+        dao.insert(ServerEntity(url = homeUrl, isActive = true, addedAt = now))
+        DefaultServers.remote?.let { remoteUrl ->
+            dao.insert(ServerEntity(url = remoteUrl, isActive = false, addedAt = now + 1))
+        }
+        Log.i(TAG, "servers_seeded home=$homeUrl remote=${DefaultServers.remote}")
     }
 }
 

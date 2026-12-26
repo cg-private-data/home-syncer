@@ -136,7 +136,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun addServer(raw: String, onResult: (String?) -> Unit) {
         val normalized = ServerUrl.normalize(raw)
         if (normalized == null) {
-            onResult("Enter a valid address like 100.118.72.9:8000")
+            onResult("Enter a valid address like 192.168.10.26:8000")
             return
         }
         viewModelScope.launch {

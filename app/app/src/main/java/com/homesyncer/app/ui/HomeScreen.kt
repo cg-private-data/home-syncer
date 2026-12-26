@@ -126,7 +126,7 @@ fun HomeScreen(
     when {
         server == null -> {
             centerTitle = "No PC configured"
-            centerSubtitle = "Add your PC's Tailscale address in Settings."
+            centerSubtitle = "Add your PC's address in Settings."
             centerTone = CenterTone.NEUTRAL
             centerIcon = Icons.Default.Warning
             actionLabel = "Open Settings"
@@ -149,7 +149,7 @@ fun HomeScreen(
         }
         hasError -> {
             centerTitle = "Couldn't finish syncing"
-            centerSubtitle = state?.lastError ?: "Make sure Tailscale and the server are running."
+            centerSubtitle = state?.lastError ?: "Make sure your PC and the server are running."
             centerTone = CenterTone.BAD
             centerIcon = Icons.Default.Warning
             actionLabel = "Try again"

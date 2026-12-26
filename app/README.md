@@ -20,25 +20,37 @@ set on the PC, executes remote commands, and can hide its launcher icon.
 - `ANDROID_HOME` or `local.properties` with `sdk.dir=...`
 - Gradle wrapper (`./gradlew`) — no system Gradle needed
 
-## Set `DEFAULT_SERVER_URL` before building the APK
+## Default servers baked into the APK
 
 The Compose app does not ask for a server address on first launch: it seeds the local
-database with the build-time `DEFAULT_SERVER_URL`, registers with the PC, and starts
-syncing. Set this **before** building the APK to your PC's Tailscale address:
+database with the build-time defaults, registers with the PC, and starts syncing. The
+defaults are the LAN server (`DEFAULT_SERVER_URL`, active) and the Tor onion server
+(`DEFAULT_REMOTE_URL`, inactive), so the same APK works at home and away:
 
 ```bash
 cd app
-./gradlew assembleDebug -Phomesyncer.serverUrl=http://100.118.72.9:8000
+./gradlew assembleDebug
 ```
 
-- The value is written into `BuildConfig.DEFAULT_SERVER_URL` at build time.
-- With no `-P` flag the fallback in `app/build.gradle.kts` is `http://100.118.72.9:8000`;
-  edit that fallback if you prefer to bake it in permanently.
-- Use the PC's Tailscale IP (`tailscale ip -4`) or MagicDNS name, with `http://` and port
-  `8000` (or whatever `HOME_SYNCER_PORT` / `--port` the server uses). Host:port without a
-  scheme is also accepted by the app and normalized to `http://`.
-- Rebuild and reinstall after changing it; the URL is not editable for the seeded default
-  (other servers can be added in Settings).
+Override either address at build time:
+
+```bash
+./gradlew assembleDebug \
+  -Phomesyncer.serverUrl=http://192.168.10.26:8000 \
+  -Phomesyncer.remoteUrl=http://<your-onion>.onion:8000
+```
+
+- The values are written into `BuildConfig.DEFAULT_SERVER_URL` and
+  `BuildConfig.DEFAULT_REMOTE_URL` at build time.
+- With no `-P` flags the fallbacks in `app/build.gradle.kts` are the LAN address and the
+  onion address for this PC. Pass `-Phomesyncer.remoteUrl=` to seed only the LAN server.
+- Both values use `http://` and port `8000` (or whatever `HOME_SYNCER_PORT` / `--port`
+  the server uses). Host:port without a scheme is also accepted by the app and normalized
+  to `http://`.
+- The LAN and onion entries are paired: when the phone switches between them for the same
+  PC, it reuses its device registration instead of appearing as a second device.
+- Rebuild and reinstall after changing them; seeded URLs themselves are not editable in
+  Settings (more servers can be added there).
 
 Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
@@ -46,14 +58,15 @@ Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Build a release APK with `./gradlew assembleRelease -Phomesyncer.serverUrl=...` (signed
-with your own keystore configuration; the debug build is already a complete sideloadable APK).
+Build a release APK with `./gradlew assembleRelease` (signed with your own keystore
+configuration; the debug build is already a complete sideloadable APK).
 
 ## First launch and permissions
 
-1. The app seeds `servers` with `DEFAULT_SERVER_URL` as active, calls
-   `POST /devices/register` with the device's manufacturer/model as the name, stores the
-   returned `device_id` for that server, and schedules sync.
+1. The app seeds `servers` with `DEFAULT_SERVER_URL` active and `DEFAULT_REMOTE_URL`
+   inactive, calls `POST /devices/register` with the device's manufacturer/model as the
+   name for the active server, stores the returned `device_id`, and schedules sync.
+   Switching to the paired onion server reuses that registration.
 2. A one-time rationale screen explains why media access is needed:
    - Android 13+ (API 33): requests `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`.
    - Android 14+ (API 34): also declares/handles `READ_MEDIA_VISUAL_USER_SELECTED`. If the
@@ -171,14 +184,15 @@ and it is not a security boundary — use Android's screen lock for that.
   adds and switches), Privacy toggle with the recovery-code hint, and Sync switches for
   Photos / Video / Audio. Footer notes sideload-only icon hiding.
 
-## Tailscale and security
+## Network and security
 
-The phone reaches the PC at its Tailscale IP or MagicDNS name. Both devices must be signed
-in to the same tailnet. `usesCleartextTraffic="true"` is enabled because the app talks
-plain HTTP to `http://<tailscale-ip>:8000`; Tailscale encrypts the traffic with WireGuard.
-The server has no authentication by design for this MVP — do not expose port 8000 to the
-public internet or an untrusted LAN. `allowBackup="false"` keeps the local database and
-server URLs out of Android cloud backups.
+At home the phone reaches the PC over the LAN (`http://192.168.10.26:8000`); away from home
+it uses the Tor onion address with Orbot connected. `usesCleartextTraffic="true"` is
+enabled because the app talks plain HTTP over the LAN and through Tor's local tunnel;
+Tor encrypts the onion traffic end to end. The server has no authentication by design for
+this MVP — anyone with the onion address or LAN access can reach it, so do not share the
+address or expose port 8000 to the public internet. `allowBackup="false"` keeps the local
+database and server URLs out of Android cloud backups.
 
 ## Tests
 
@@ -190,6 +204,7 @@ cd app
 JVM unit tests cover:
 
 - `ServerUrlTest` — normalization, rejection of unsafe URLs, host/display names
+- `DefaultServersTest` — paired default LAN and onion server URLs
 - `HashUtilTest` — SHA-256 known vectors and streaming
 - `ChunkedUploaderTest` — chunk planning, ordered upload, skipping received chunks on
   resume, local stream failures wrapped as `MediaReadException`
@@ -200,12 +215,12 @@ JVM unit tests cover:
 - `RelativeTimeTest` — Home "Last synced" formatting
 - `OutgoingCallReceiverTest` — recovery-code matching for the secondary outgoing-call path
 
-25 JVM unit tests total.
+26 JVM unit tests total.
 
 Full build:
 
 ```bash
-./gradlew testDebugUnitTest assembleDebug -Phomesyncer.serverUrl=http://100.118.72.9:8000
+./gradlew testDebugUnitTest assembleDebug
 ```
 
 ## On-device verification

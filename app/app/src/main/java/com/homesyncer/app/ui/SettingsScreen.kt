@@ -349,7 +349,7 @@ private fun AddServerDialog(
         text = {
             Column {
                 Text(
-                    text = "Enter your PC's Tailscale address. It is saved exactly as typed (host:port or http://host:port).",
+                    text = "Enter your PC's address. It is saved exactly as typed (host:port or http://host:port).",
                     color = TextSecondary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp
@@ -365,7 +365,7 @@ private fun AddServerDialog(
                     isError = error != null,
                     placeholder = {
                         Text(
-                            text = "100.118.72.9:8000",
+                            text = "192.168.10.26:8000",
                             color = Muted,
                             fontFamily = FontFamily.Monospace
                         )

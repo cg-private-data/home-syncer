@@ -192,7 +192,7 @@ private fun PermissionOnboarding(onAllow: () -> Unit, onLater: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             RationaleRow("Read photos, videos and audio on this phone")
-            RationaleRow("Copy new items to your own PC over Tailscale")
+            RationaleRow("Copy new items to your own PC over your network or Tor")
             RationaleRow("Never delete or modify your media")
             RationaleRow("Work in the background without opening the app")
         }

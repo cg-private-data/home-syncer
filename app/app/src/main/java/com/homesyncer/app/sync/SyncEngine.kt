@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import com.homesyncer.app.DefaultServers
 import com.homesyncer.app.data.AppDatabase
 import com.homesyncer.app.data.PendingUploadEntity
 import com.homesyncer.app.data.ServerStateEntity
@@ -51,6 +52,21 @@ class SyncEngine(
         val api = HomeSyncerApi(url)
 
         return try {
+            if (state.deviceId == null) {
+                val peerUrl = DefaultServers.peer(url)
+                val peerState = peerUrl?.let { db.serverStateDao().get(it) }
+                if (peerState != null && peerState.deviceId != null && !peerState.revoked) {
+                    state = state.copy(
+                        deviceId = peerState.deviceId,
+                        deviceName = peerState.deviceName
+                    )
+                    db.serverStateDao().upsert(state)
+                    Log.i(
+                        TAG,
+                        "device_inherited device_id=${peerState.deviceId} url=$url from=$peerUrl"
+                    )
+                }
+            }
             if (state.deviceId == null) {
                 val device = api.register(deviceName())
                 state = state.copy(

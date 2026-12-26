@@ -17,9 +17,13 @@ android {
         versionName = "0.1.0"
 
         val configuredUrl = (project.findProperty("homesyncer.serverUrl") as String?)
-            ?: "http://100.118.72.9:8000"
-        val escaped = configuredUrl.replace("\\", "\\\\").replace("\"", "\\\"")
-        buildConfigField("String", "DEFAULT_SERVER_URL", "\"$escaped\"")
+            ?: "http://192.168.10.26:8000"
+        val configuredRemoteUrl = (project.findProperty("homesyncer.remoteUrl") as String?)
+            ?: "http://3m6ekqkb276eyj2k72ojxbuakoxc746dwp6jdekynfeh7mnccguhvtad.onion:8000"
+        val escapedUrl = configuredUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+        val escapedRemoteUrl = configuredRemoteUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "DEFAULT_SERVER_URL", "\"$escapedUrl\"")
+        buildConfigField("String", "DEFAULT_REMOTE_URL", "\"$escapedRemoteUrl\"")
     }
 
     buildTypes {
