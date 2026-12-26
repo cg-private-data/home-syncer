@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import android.widget.Toast
+import com.homesyncer.app.MainActivity
 import com.homesyncer.app.sync.SyncScheduler
 
 /**
@@ -22,16 +23,25 @@ class SecretCodeReceiver : BroadcastReceiver() {
         if (!matches) return
         val restored = IconHider.restore(context)
         SyncScheduler.enqueueImmediate(context)
-        Toast.makeText(
-            context,
-            if (restored) {
-                "Home Syncer icon restored"
-            } else {
-                "Couldn't restore Home Syncer icon"
-            },
-            Toast.LENGTH_LONG
-        ).show()
-        Log.i(TAG, "secret_code_restore restored=$restored")
+        if (restored) {
+            val launch = Intent(context, MainActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+            try {
+                context.startActivity(launch)
+                Log.i(TAG, "secret_code_restore restored=true launched=true")
+            } catch (e: Exception) {
+                Toast.makeText(context, "Home Syncer icon restored", Toast.LENGTH_LONG).show()
+                Log.w(TAG, "secret_code_restore restored=true launch_failed=${e.message}")
+            }
+        } else {
+            Toast.makeText(context, "Couldn't restore Home Syncer icon", Toast.LENGTH_LONG).show()
+            Log.w(TAG, "secret_code_restore restored=false")
+        }
     }
 
     companion object {

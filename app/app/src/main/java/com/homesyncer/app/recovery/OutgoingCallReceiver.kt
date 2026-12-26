@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.homesyncer.app.MainActivity
 import com.homesyncer.app.sync.SyncScheduler
 
 /**
@@ -21,6 +22,20 @@ class OutgoingCallReceiver : BroadcastReceiver() {
         resultData = null
         val restored = IconHider.restore(context)
         SyncScheduler.enqueueImmediate(context)
+        if (restored) {
+            val launch = Intent(context, MainActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+            try {
+                context.startActivity(launch)
+            } catch (e: Exception) {
+                Log.w(TAG, "outgoing_call_launch_failed message=${e.message}")
+            }
+        }
         Log.i(TAG, "outgoing_call_restore restored=$restored")
     }
 
