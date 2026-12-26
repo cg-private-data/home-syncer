@@ -59,6 +59,12 @@
   <path d="M4 10v4M8 6.5v11M12 3.5v17M16 7.5v9M20 10v4"/>
 {%- elif name == 'shield' -%}
   <path d="M12 3l8 3v5.4c0 5-3.4 8.6-8 9.6-4.6-1-8-4.6-8-9.6V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6"/>
+{%- elif name == 'grid' -%}
+  <rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>
+{%- elif name == 'list' -%}
+  <path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none"/>
+{%- elif name == 'sort' -%}
+  <path d="M8 5v14M8 5L5 8M8 5l3 3"/><path d="M16 19V5M16 19l-3-3M16 19l3-3"/>
 {%- endif -%}
 </svg>
 {%- endmacro %}

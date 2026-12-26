@@ -1,5 +1,6 @@
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
@@ -25,6 +26,15 @@ templates.env.filters.update(
 )
 
 VALID_RANGES = {"all", "today", "7d", "30d"}
+VALID_SORTS = {"newest", "oldest", "largest", "smallest", "name"}
+SORT_OPTIONS = [
+    ("newest", "Newest first"),
+    ("oldest", "Oldest first"),
+    ("largest", "Largest first"),
+    ("smallest", "Smallest first"),
+    ("name", "Name (A–Z)"),
+]
+VALID_VIEWS = {"grid", "list"}
 ONLINE_WINDOW_SECONDS = 300
 
 
@@ -44,31 +54,91 @@ def _since_for_range(range_value: str) -> str | None:
     return None
 
 
+def _sort_files(files: list[dict], sort_value: str) -> list[dict]:
+    if sort_value == "oldest":
+        return sorted(files, key=lambda f: (f["created_at"], f["id"]))
+    if sort_value == "largest":
+        return sorted(files, key=lambda f: (-f["size"], -f["id"]))
+    if sort_value == "smallest":
+        return sorted(files, key=lambda f: (f["size"], -f["id"]))
+    if sort_value == "name":
+        return sorted(
+            files,
+            key=lambda f: (
+                formatting.basename(f["original_path"]).casefold(),
+                f["original_path"].casefold(),
+                -f["id"],
+            ),
+        )
+    return sorted(files, key=lambda f: (f["created_at"], f["id"]), reverse=True)
+
+
 @router.get("/", response_class=HTMLResponse)
 def library_page(
     request: Request,
-    device_id: int | None = Query(default=None),
+    device_id: str | None = Query(default=None),
     range_: str = Query(default="all", alias="range"),
     q: str = Query(default=""),
+    sort: str = Query(default="newest"),
+    view: str = Query(default="grid"),
     session: Session = Depends(get_db),
 ):
+    if device_id is None or not device_id.strip():
+        device_filter = None
+    else:
+        try:
+            device_filter = int(device_id)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail="device_id must be an integer"
+            ) from exc
     safe_range = range_ if range_ in VALID_RANGES else "all"
+    safe_sort = sort if sort in VALID_SORTS else "newest"
+    safe_view = view if view in VALID_VIEWS else "grid"
     since = _since_for_range(safe_range)
     all_files = services.list_library(session)
     has_query = bool(q and q.strip())
-    if device_id is None and since is None and not has_query:
-        files = all_files
+    if device_filter is None and since is None and not has_query:
+        files = list(all_files)
     else:
         try:
             files = services.list_library(
-                session, device_id=device_id, since=since, q=q or None
+                session, device_id=device_filter, since=since, q=q or None
             )
         except services.ServiceError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    files = _sort_files(files, safe_sort)
     devices = services.list_devices(session)
     stats = services.library_stats(session)
     latest_at = all_files[0]["created_at"] if all_files else None
-    filters_active = has_query or device_id is not None or safe_range != "all"
+    filters_active = has_query or device_filter is not None or safe_range != "all"
+
+    def list_url(**overrides) -> str:
+        params = {
+            "q": q,
+            "device_id": device_filter,
+            "range": safe_range,
+            "sort": safe_sort,
+            "view": safe_view,
+        }
+        for key, value in overrides.items():
+            if key in params:
+                params[key] = value
+        defaults = {
+            "q": "",
+            "device_id": None,
+            "range": "all",
+            "sort": "newest",
+            "view": "grid",
+        }
+        pairs = []
+        for key in ("q", "device_id", "range", "sort", "view"):
+            value = params[key]
+            if value is None or value == "" or value == defaults[key]:
+                continue
+            pairs.append((key, str(value)))
+        return "/" + (f"?{urlencode(pairs)}" if pairs else "")
+
     return templates.TemplateResponse(
         request,
         "library.html",
@@ -79,10 +149,14 @@ def library_page(
             "devices": devices,
             "stats": stats,
             "latest_at": latest_at,
-            "device_id": device_id,
+            "device_id": device_filter,
             "range_": safe_range,
             "q": q,
+            "sort": safe_sort,
+            "sort_options": SORT_OPTIONS,
+            "view": safe_view,
             "filters_active": filters_active,
+            "list_url": list_url,
         },
     )
 

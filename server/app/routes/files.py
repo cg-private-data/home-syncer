@@ -116,6 +116,27 @@ def file_versions(file_id: int, request: Request, session: Session = Depends(get
     return services.get_versions(session, file_id)
 
 
+@router.delete("/files/{file_id}/versions")
+def delete_file_versions(
+    file_id: int,
+    session: Session = Depends(get_db),
+    data_dir: Path = Depends(get_data_dir),
+):
+    result = services.delete_file_versions(session, data_dir, file_id)
+    stats = result.pop("stats")
+    latest_files = services.list_library(session)
+    latest_at = latest_files[0]["created_at"] if latest_files else None
+    return {
+        **result,
+        "stats": {
+            **stats,
+            "all_count": stats["total_files"],
+            "total_bytes_label": formatting.filesize(stats["total_bytes"]),
+            "latest_at_label": formatting.humanize(latest_at) if latest_at else "Not yet",
+        },
+    }
+
+
 @router.post("/files/{file_id}/restore")
 def restore_file(
     file_id: int,

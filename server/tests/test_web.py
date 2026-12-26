@@ -30,6 +30,10 @@ def test_library_page_renders_files_and_filters(client):
     assert "2 files" in html
     assert f'href="/files/{photo["id"]}/download"' in html
     assert f'href="/files/{photo["id"]}/download?download=1"' in html
+    assert f'data-preview="{photo["id"]}"' in html
+    assert 'aria-haspopup="dialog"' in html
+    assert 'id="hs-preview"' in html
+    assert 'target="_blank"' not in html
 
     filtered = client.get(f"/?device_id={device_id}&q=bridge")
     assert "bridge_pics_2024.jpg" in filtered.text
@@ -40,7 +44,13 @@ def test_library_page_renders_files_and_filters(client):
     assert "bridge_pics_2024.jpg" in range_today.text
 
     empty = client.get("/?q=does-not-exist")
-    assert "No synced files yet" in empty.text
+    assert "No matching files" in empty.text
+
+    # HTML forms submit an empty device_id when "All devices" is selected.
+    submitted = client.get("/?device_id=&q=bridge&sort=name&view=grid")
+    assert submitted.status_code == 200
+    assert "bridge_pics_2024.jpg" in submitted.text
+    assert client.get("/?device_id=not-a-number").status_code == 422
 
 
 def test_library_page_escapes_html(client):
@@ -50,6 +60,54 @@ def test_library_page_escapes_html(client):
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;" in html
     assert "<b>Phone</b>" not in html
+
+
+def test_library_page_sorts_files(client):
+    device_id = register(client, "Sort phone")
+    upload(client, device_id, "/DCIM/beta.jpg", b"12345", chunk_size=4)
+    upload(client, device_id, "/DCIM/alpha.jpg", b"x" * 20, chunk_size=4)
+    upload(client, device_id, "/DCIM/gamma.jpg", b"z", chunk_size=4)
+
+    by_name = client.get("/?sort=name").text
+    assert by_name.index("alpha.jpg") < by_name.index("beta.jpg") < by_name.index("gamma.jpg")
+
+    largest = client.get("/?sort=largest").text
+    assert largest.index("alpha.jpg") < largest.index("beta.jpg") < largest.index("gamma.jpg")
+
+    smallest = client.get("/?sort=smallest").text
+    assert smallest.index("gamma.jpg") < smallest.index("beta.jpg") < smallest.index("alpha.jpg")
+
+    oldest = client.get("/?sort=oldest").text
+    assert oldest.index("beta.jpg") < oldest.index("alpha.jpg") < oldest.index("gamma.jpg")
+
+    newest = client.get("/?sort=newest").text
+    assert newest.index("gamma.jpg") < newest.index("alpha.jpg") < newest.index("beta.jpg")
+
+
+def test_library_page_view_toggle_and_delete_controls(client):
+    device_id = register(client, "Phone")
+    upload(client, device_id, "/DCIM/alpha.jpg", b"first", chunk_size=4)
+    version = upload(client, device_id, "/DCIM/alpha.jpg", b"second-take", chunk_size=4)
+
+    grid_html = client.get("/?sort=name").text
+    assert 'class="media-grid"' in grid_html
+    assert f'data-delete-file="{version["id"]}"' in grid_html
+    assert 'data-name="alpha.jpg"' in grid_html
+    assert 'data-versions="2"' in grid_html
+    assert 'aria-label="Delete alpha.jpg and its versions"' in grid_html
+    assert "sort=name&amp;view=list" in grid_html
+
+    list_html = client.get("/?view=list&sort=name").text
+    assert 'class="media-grid is-list"' in list_html
+    assert 'href="/?sort=name"' in list_html
+    assert 'aria-label="List view"' in list_html
+
+    filtered = client.get("/?q=alpha&range=today&sort=largest&view=list").text
+    assert "href=\"/?q=alpha&amp;range=today&amp;sort=largest&amp;view=list\"" in filtered
+
+    fallback = client.get("/?view=bogus&sort=bogus").text
+    assert 'class="media-grid"' in fallback
+    assert 'class="media-grid is-list"' not in fallback
 
 
 def test_versions_page_and_restore_delete_buttons(client):
@@ -73,6 +131,11 @@ def test_versions_page_and_restore_delete_buttons(client):
     assert f'data-delete="{v2["id"]}"' in html
     assert f'href="/files/{v1["id"]}/download?download=1"' in html
     assert f'href="/files/{v2["id"]}/download"' in html
+    assert f'data-preview="{v1["id"]}"' in html
+    assert f'data-preview="{v2["id"]}"' in html
+    assert 'data-preview-name="bridge_pics_2024.jpg"' in html
+    assert 'id="hs-preview-close"' in html
+    assert 'target="_blank"' not in html
 
     assert client.get("/files/9999/versions", headers={"Accept": "text/html"}).status_code == 404
 

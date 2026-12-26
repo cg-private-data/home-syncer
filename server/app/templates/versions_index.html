@@ -23,7 +23,8 @@
     </div>
     <div class="rev-thumb">
       {% if kind == 'Photo' %}
-      <img src="/files/{{ f.id }}/download" alt="" loading="lazy" decoding="async">
+      <span class="rev-glyph" aria-hidden="true">{{ icon('image', 24, 1.5) }}</span>
+      <img src="/files/{{ f.id }}/download" alt="" loading="lazy" decoding="async" data-thumb>
       {% else %}
       <span class="rev-glyph">
         {% if kind == 'Video' %}{{ icon('film', 24, 1.5) }}{% elif kind == 'Audio' %}{{ icon('music', 24, 1.5) }}{% else %}{{ icon('file', 24, 1.5) }}{% endif %}

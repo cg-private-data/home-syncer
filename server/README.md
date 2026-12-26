@@ -49,9 +49,13 @@ system service is also enabled at boot, so the PC's Tailscale address
 
 Open the PC pages in a browser:
 
-- `http://127.0.0.1:8000/` — Library (filter by device, time range, search, file sizes, version counts)
+- `http://127.0.0.1:8000/` — Library (filter by device, time range and search; sort by
+  newest, oldest, largest, smallest or name; switch between grid and list views; preview
+  photos, videos, audio and PDFs in an in-page dialog; delete a whole file and all of its
+  versions from the PC)
 - `http://127.0.0.1:8000/versions` — Version History index (files with more than one version)
-- `http://127.0.0.1:8000/files/{file_id}/versions` — per-file versions with **Restore** / **Delete**
+- `http://127.0.0.1:8000/files/{file_id}/versions` — per-file versions with in-page preview,
+  **Restore** / **Delete**
 - `http://127.0.0.1:8000/devices` — paired devices, sync rules, and remote commands
 
 ### Configuration
@@ -92,7 +96,7 @@ the SQLite database are the only server-side copy. If that disk dies, everything
 Keep a second copy of both `data/` and `home_syncer.db` (another disk, NAS, or cloud
 backup). For a consistent backup, stop the server first or use SQLite's backup API /
 `.backup` command so the DB and blobs match. The server never deletes or modifies media on
-the phone; deleting a version in the web UI only removes it from the PC.
+the phone; deleting a version or a whole file in the web UI only removes it from the PC.
 
 ## API
 
@@ -118,7 +122,8 @@ JSON endpoints (the HTML pages are served on the same paths when the request sen
 | `GET /files/{id}/versions` | All versions of the file's path chain with `is_current` |
 | `GET /files/{id}/download` | Serve the version's content inline for safe media types (images, video, audio, PDF); add `?download=1` (or use unsafe types) to force an attachment download with the original filename |
 | `POST /files/{id}/restore` | Append a new current version reusing the version's blob (201) |
-| `DELETE /files/{id}` | Remove a version/row; reparent children; unlink blob only when no row references it (204) |
+| `DELETE /files/{id}` | Remove one version/row; reparent children; unlink blob only when no row references it (204) |
+| `DELETE /files/{id}/versions` | Remove the whole logical file at that device + path (all versions and upload links); unlink blobs only when no row references them; returns deleted count and updated stats |
 
 ### Behaviour details
 
@@ -164,8 +169,10 @@ uv run pytest -q
 
 The suite uses FastAPI `TestClient` with isolated temp data dirs/DBs and covers devices,
 check-in, sync rules, dedup, chunked/resumable uploads, hash verification, version
-restore/delete, commands/forget revocation, web pages (filters, buttons, XSS escaping),
-and structured log lines.
+restore/delete, whole-file version-family deletion, commands/forget revocation, web pages
+(filters, sorting, grid/list view, in-page preview dialog, delete controls, XSS escaping),
+and structured log
+lines.
 
 ## Project layout
 

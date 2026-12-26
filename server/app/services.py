@@ -549,6 +549,71 @@ def delete_file(session: Session, data_dir: Path, file_id: int) -> None:
     )
 
 
+def delete_file_versions(session: Session, data_dir: Path, file_id: int) -> dict:
+    """Delete one logical file: every saved version at this path on its device."""
+    target = session.get(FileRecord, file_id)
+    if target is None:
+        raise ServiceError(404, "file not found")
+    device_id = target.device_id
+    original_path = target.original_path
+    rows = session.scalars(
+        select(FileRecord)
+        .where(
+            FileRecord.device_id == device_id,
+            FileRecord.original_path == original_path,
+        )
+        .order_by(FileRecord.id)
+    ).all()
+    deleted_rows = [(row.id, row.hash) for row in rows]
+    ids = [row_id for row_id, _ in deleted_rows]
+    hashes = sorted({file_hash for _, file_hash in deleted_rows})
+
+    if ids:
+        session.execute(
+            update(UploadSession)
+            .where(UploadSession.file_id.in_(ids))
+            .values(file_id=None)
+        )
+        # Defensive: never leave a dangling version_of reference to a deleted row.
+        session.execute(
+            update(FileRecord)
+            .where(FileRecord.version_of.in_(ids), FileRecord.id.not_in(ids))
+            .values(version_of=None)
+        )
+        for row in rows:
+            session.delete(row)
+        session.flush()
+
+    removed_hashes: list[str] = []
+    for file_hash in hashes:
+        remaining = session.scalar(
+            select(func.count())
+            .select_from(FileRecord)
+            .where(FileRecord.device_id == device_id, FileRecord.hash == file_hash)
+        )
+        if not remaining:
+            storage.delete_blob(data_dir, device_id, file_hash)
+            removed_hashes.append(file_hash)
+    session.commit()
+    for deleted_id, file_hash in deleted_rows:
+        log_event(
+            "file_deleted",
+            file_id=deleted_id,
+            device_id=device_id,
+            hash=file_hash,
+            blob_deleted=file_hash in removed_hashes,
+            scope="all_versions",
+        )
+    return {
+        "file_id": file_id,
+        "device_id": device_id,
+        "original_path": original_path,
+        "deleted_count": len(deleted_rows),
+        "removed_hashes": removed_hashes,
+        "stats": library_stats(session),
+    }
+
+
 # --- Uploads ------------------------------------------------------------------
 
 

@@ -14,7 +14,8 @@
 <header class="file-hero">
   <div class="file-hero-thumb">
     {% if kind == 'Photo' %}
-    <img src="/files/{{ current.id }}/download" alt="">
+    <span class="file-hero-glyph" aria-hidden="true">{{ icon('image', 34, 1.5) }}</span>
+    <img src="/files/{{ current.id }}/download" alt="" data-thumb>
     {% else %}
     <span class="file-hero-glyph">
       {% if kind == 'Video' %}{{ icon('film', 34, 1.5) }}{% elif kind == 'Audio' %}{{ icon('music', 34, 1.5) }}{% else %}{{ icon('file', 34, 1.5) }}{% endif %}
@@ -32,13 +33,14 @@
     </div>
   </div>
   <div class="file-hero-actions">
-    <a class="btn btn-secondary" href="/files/{{ current.id }}/download" target="_blank" rel="noopener">{{ icon('eye', 15) }} Preview</a>
+    <a class="btn btn-secondary" href="/files/{{ current.id }}/download" data-preview="{{ current.id }}" data-preview-name="{{ name }}" data-preview-kind="{{ kind|lower }}" data-preview-mime="{{ current.mime_type or '' }}" data-preview-meta="Current version &middot; {{ current.size|filesize }} &middot; {{ versions.device_name }}" aria-haspopup="dialog">{{ icon('eye', 15) }} Preview</a>
     <a class="btn btn-primary" href="/files/{{ current.id }}/download?download=1">{{ icon('download', 15) }} Download</a>
   </div>
 </header>
 
 <ol class="timeline">
   {% for v in versions_view %}
+  {% set vkind = v|media_label %}
   <li class="timeline-item{{ ' is-current' if v.is_current else '' }}">
     <div class="timeline-rail" aria-hidden="true"><span class="rail-dot"></span></div>
     <article class="version-card">
@@ -56,12 +58,12 @@
         </div>
       </div>
       <div class="version-card-actions">
-        <a class="btn btn-ghost btn-small" href="/files/{{ v.id }}/download" target="_blank" rel="noopener">{{ icon('eye', 14) }} Preview</a>
-        <a class="btn btn-small" href="/files/{{ v.id }}/download?download=1">{{ icon('download', 14) }} Download</a>
+        <a class="btn btn-ghost btn-small" href="/files/{{ v.id }}/download" data-preview="{{ v.id }}" data-preview-name="{{ name }}" data-preview-kind="{{ vkind|lower }}" data-preview-mime="{{ v.mime_type or '' }}" data-preview-meta="v{{ v.label }}{% if v.is_current %} &middot; current{% elif v.is_original %} &middot; original{% endif %} &middot; {{ v.size|filesize }}" aria-haspopup="dialog" aria-label="Preview v{{ v.label }} of {{ name }}">{{ icon('eye', 14) }} Preview</a>
+        <a class="btn btn-small" href="/files/{{ v.id }}/download?download=1" aria-label="Download v{{ v.label }} of {{ name }}">{{ icon('download', 14) }} Download</a>
         {% if not v.is_current %}
-        <button class="btn btn-small" type="button" data-restore="{{ v.id }}">{{ icon('restore', 14) }} Restore</button>
+        <button class="btn btn-small" type="button" data-restore="{{ v.id }}" data-version="v{{ v.label }}" aria-label="Restore v{{ v.label }} as current">{{ icon('restore', 14) }} Restore</button>
         {% endif %}
-        <button class="btn btn-small btn-danger" type="button" data-delete="{{ v.id }}">{{ icon('trash', 14) }} Delete</button>
+        <button class="btn btn-small btn-danger" type="button" data-delete="{{ v.id }}" data-version="v{{ v.label }}" data-current="{{ 'true' if v.is_current else 'false' }}" aria-label="Delete v{{ v.label }} of {{ name }}">{{ icon('trash', 14) }} Delete</button>
       </div>
     </article>
   </li>
@@ -75,32 +77,55 @@
 {% endblock %}
 {% block scripts %}
 <script>
-document.querySelectorAll('[data-restore]').forEach(function (btn) {
-  btn.addEventListener('click', async function () {
-    if (btn.disabled) return;
-    btn.disabled = true;
-    var res = await window.hsJson('/files/' + btn.dataset.restore + '/restore', 'POST');
-    if (res.ok) { location.reload(); return; }
-    btn.disabled = false;
-    window.hsToast(res.message, 'error');
-  });
-});
-document.querySelectorAll('[data-delete]').forEach(function (btn) {
-  btn.addEventListener('click', async function () {
-    if (btn.disabled) return;
-    var ok = await window.hsConfirm({
-      title: 'Delete this version?',
-      body: 'This removes the copy from your PC only. The file on your phone is untouched.',
-      confirmLabel: 'Delete version',
-      danger: true
+(function () {
+  var fileName = {{ (versions.original_path|basename)|tojson }};
+  document.querySelectorAll('[data-restore]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (btn.disabled) return;
+      window.hsBusy(btn, true, 'Restoring…');
+      var res = await window.hsJson('/files/' + btn.dataset.restore + '/restore', 'POST');
+      if (res.ok) {
+        window.hsFlash('Version restored as current.', 'success');
+        location.reload();
+        return;
+      }
+      window.hsBusy(btn, false);
+      window.hsToast(res.message, 'error');
     });
-    if (!ok) return;
-    btn.disabled = true;
-    var res = await window.hsJson('/files/' + btn.dataset.delete, 'DELETE');
-    if (res.ok) { location.href = '/'; return; }
-    btn.disabled = false;
-    window.hsToast(res.message, 'error');
   });
-});
+  document.querySelectorAll('[data-delete]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (btn.disabled) return;
+      var versionLabel = btn.dataset.version || 'this version';
+      var extra = btn.dataset.current === 'true' && document.querySelectorAll('.timeline-item').length > 1
+        ? ' The previous version becomes current.'
+        : '';
+      var ok = await window.hsConfirm({
+        title: 'Delete ' + versionLabel + '?',
+        body: 'This removes ' + versionLabel + ' of \u201c' + fileName + '\u201d from your PC only. The file on your phone is untouched.' + extra,
+        confirmLabel: 'Delete version',
+        danger: true
+      });
+      if (!ok) return;
+      window.hsBusy(btn, true, 'Deleting…');
+      var res = await window.hsJson('/files/' + btn.dataset.delete, 'DELETE');
+      if (!res.ok) {
+        window.hsBusy(btn, false);
+        window.hsToast(res.message, 'error');
+        return;
+      }
+      var nextBtn = Array.prototype.filter.call(
+        document.querySelectorAll('[data-delete]'),
+        function (el) { return el.dataset.delete !== btn.dataset.delete; }
+      )[0];
+      window.hsFlash(versionLabel + ' deleted.', 'success');
+      if (!nextBtn) {
+        location.href = '/';
+      } else {
+        location.href = '/files/' + nextBtn.dataset.delete + '/versions';
+      }
+    });
+  });
+})();
 </script>
 {% endblock %}

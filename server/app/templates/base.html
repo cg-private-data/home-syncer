@@ -76,7 +76,7 @@
     </footer>
   </div>
 
-  <dialog class="hs-dialog" id="hs-dialog" aria-labelledby="hs-dialog-title">
+  <dialog class="hs-dialog" id="hs-dialog" aria-labelledby="hs-dialog-title" aria-describedby="hs-dialog-body">
     <div class="dialog-card">
       <div class="dialog-icon" aria-hidden="true">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5L2.5 20h19z"/><path d="M12 9.5v4.8"/><circle cx="12" cy="17.1" r="0.9" fill="currentColor" stroke="none"/></svg>
@@ -86,6 +86,41 @@
       <div class="dialog-actions">
         <button class="btn btn-ghost" type="button" id="hs-dialog-cancel">Cancel</button>
         <button class="btn btn-primary" type="button" id="hs-dialog-confirm">Confirm</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="hs-preview" id="hs-preview" aria-labelledby="hs-preview-title" aria-describedby="hs-preview-meta">
+    <div class="preview-card">
+      <header class="preview-head">
+        <div class="preview-heading">
+          <span class="preview-kicker">Preview</span>
+          <h2 class="preview-title" id="hs-preview-title"></h2>
+          <p class="preview-meta" id="hs-preview-meta"></p>
+        </div>
+        <div class="preview-head-actions">
+          <a class="btn btn-primary btn-small" id="hs-preview-download" href="#">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4v11"/><path d="M7.5 11.5L12 16l4.5-4.5"/><path d="M5 20h14"/></svg>
+            <span>Download</span>
+          </a>
+          <button class="icon-btn preview-close" type="button" id="hs-preview-close" aria-label="Close preview" title="Close preview">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="preview-stage" id="hs-preview-stage" data-state="loading">
+        <div class="preview-loading" id="hs-preview-loading" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Loading preview…</span>
+        </div>
+        <div class="preview-media" id="hs-preview-media" hidden></div>
+        <div class="preview-fallback" id="hs-preview-fallback" hidden>
+          <span class="preview-fallback-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M13.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M13.5 3v5.5H19"/></svg>
+          </span>
+          <p class="preview-fallback-title" id="hs-preview-fallback-title">No inline preview</p>
+          <p class="preview-fallback-text" id="hs-preview-fallback-text">This file type can’t be previewed here. Download it to open it on this PC.</p>
+        </div>
       </div>
     </div>
   </dialog>
@@ -142,7 +177,39 @@
       setTimeout(function () {
         el.classList.remove('show');
         setTimeout(function () { el.remove(); }, 300);
-      }, 3800);
+      }, 4600);
+    };
+
+    window.hsFlash = function (message, kind) {
+      try {
+        sessionStorage.setItem('hs-flash', JSON.stringify({ message: message, kind: kind || '' }));
+      } catch (e) {}
+    };
+
+    window.hsBusy = function (btn, busy, busyLabel) {
+      if (!btn) return;
+      if (busy) {
+        if (btn._idleHtml === undefined) btn._idleHtml = btn.innerHTML;
+        var spinner = document.createElement('span');
+        spinner.className = 'spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+        btn.textContent = '';
+        btn.appendChild(spinner);
+        if (busyLabel && !btn.classList.contains('icon-btn')) {
+          var label = document.createElement('span');
+          label.textContent = busyLabel;
+          btn.appendChild(label);
+        }
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+      } else {
+        if (btn._idleHtml !== undefined) {
+          btn.innerHTML = btn._idleHtml;
+          delete btn._idleHtml;
+        }
+        btn.disabled = false;
+        btn.removeAttribute('aria-busy');
+      }
     };
 
     window.hsJson = async function (url, method, body) {
@@ -152,7 +219,13 @@
           headers: { 'Content-Type': 'application/json' },
           body: body ? JSON.stringify(body) : undefined
         });
-        if (res.ok) return { ok: true };
+        if (res.ok) {
+          var payload = null;
+          if (res.status !== 204) {
+            try { payload = await res.json(); } catch (e) {}
+          }
+          return { ok: true, data: payload };
+        }
         var msg = 'Request failed (' + res.status + ')';
         try {
           var data = await res.json();
@@ -163,6 +236,166 @@
         return { ok: false, message: 'Could not reach the server. Is it still running?' };
       }
     };
+
+    var previewDialog = document.getElementById('hs-preview');
+    var previewTitle = document.getElementById('hs-preview-title');
+    var previewMeta = document.getElementById('hs-preview-meta');
+    var previewStage = document.getElementById('hs-preview-stage');
+    var previewLoading = document.getElementById('hs-preview-loading');
+    var previewMedia = document.getElementById('hs-preview-media');
+    var previewFallback = document.getElementById('hs-preview-fallback');
+    var previewFallbackTitle = document.getElementById('hs-preview-fallback-title');
+    var previewFallbackText = document.getElementById('hs-preview-fallback-text');
+    var previewDownload = document.getElementById('hs-preview-download');
+    var previewClose = document.getElementById('hs-preview-close');
+    var previewTrigger = null;
+
+    function setPreviewState(state) {
+      previewStage.dataset.state = state;
+      previewLoading.hidden = state !== 'loading';
+      previewMedia.hidden = state === 'fallback';
+      previewFallback.hidden = state !== 'fallback';
+      if (state === 'loading') previewStage.setAttribute('aria-busy', 'true');
+      else previewStage.removeAttribute('aria-busy');
+    }
+
+    function showPreviewFallback(title, text) {
+      previewFallbackTitle.textContent = title || 'No inline preview';
+      previewFallbackText.textContent = text || 'This file type can’t be previewed here. Download it to open it on this PC.';
+      setPreviewState('fallback');
+    }
+
+    function clearPreviewMedia() {
+      previewMedia.querySelectorAll('video, audio').forEach(function (el) {
+        try { el.pause(); } catch (e) {}
+      });
+      previewMedia.textContent = '';
+    }
+
+    function openPreview(trigger) {
+      var fileId = String(trigger.dataset.preview || '');
+      if (!/^\d+$/.test(fileId)) return false;
+      var name = trigger.dataset.previewName || 'File';
+      var kind = (trigger.dataset.previewKind || 'file').toLowerCase();
+      var mime = (trigger.dataset.previewMime || '').toLowerCase();
+      var meta = trigger.dataset.previewMeta || '';
+      var url = '/files/' + fileId + '/download';
+
+      previewTrigger = trigger;
+      clearPreviewMedia();
+      previewTitle.textContent = name;
+      previewMeta.textContent = meta;
+      previewMeta.hidden = !meta;
+      previewDownload.href = url + '?download=1';
+      previewDownload.setAttribute('aria-label', 'Download ' + name);
+      setPreviewState('loading');
+
+      if (!previewDialog.open) {
+        previewDialog.showModal();
+        document.documentElement.classList.add('preview-open');
+      }
+      previewClose.focus();
+
+      var isPdf = mime.indexOf('pdf') !== -1 || /\.pdf$/i.test(name);
+      var mediaNode;
+      var ready = function () {
+        if (previewMedia.contains(mediaNode)) setPreviewState('ready');
+      };
+      var failed = function () {
+        showPreviewFallback(
+          'Preview couldn’t load',
+          'The file may be missing on disk. Try downloading it instead.'
+        );
+      };
+
+      if (kind === 'photo' && !isPdf) {
+        mediaNode = document.createElement('img');
+        mediaNode.alt = name;
+        mediaNode.decoding = 'async';
+        mediaNode.addEventListener('load', ready);
+        mediaNode.addEventListener('error', failed);
+        previewMedia.appendChild(mediaNode);
+        mediaNode.src = url;
+      } else if (kind === 'video' && !isPdf) {
+        mediaNode = document.createElement('video');
+        mediaNode.controls = true;
+        mediaNode.playsInline = true;
+        mediaNode.preload = 'metadata';
+        mediaNode.setAttribute('aria-label', 'Video preview of ' + name);
+        mediaNode.addEventListener('loadeddata', ready);
+        mediaNode.addEventListener('canplay', ready);
+        mediaNode.addEventListener('error', failed);
+        previewMedia.appendChild(mediaNode);
+        mediaNode.src = url;
+      } else if (kind === 'audio' && !isPdf) {
+        mediaNode = document.createElement('div');
+        mediaNode.className = 'preview-audio';
+        var art = document.createElement('div');
+        art.className = 'preview-audio-art';
+        art.setAttribute('aria-hidden', 'true');
+        art.innerHTML = '<svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M9 17.5V5.5l10-2v12"/><circle cx="6.2" cy="17.6" r="2.8"/><circle cx="16.2" cy="15.6" r="2.8"/></svg>';
+        var audio = document.createElement('audio');
+        audio.controls = true;
+        audio.preload = 'metadata';
+        audio.setAttribute('aria-label', 'Audio preview of ' + name);
+        audio.addEventListener('loadedmetadata', ready);
+        audio.addEventListener('canplay', ready);
+        audio.addEventListener('error', failed);
+        mediaNode.appendChild(art);
+        mediaNode.appendChild(audio);
+        previewMedia.appendChild(mediaNode);
+        audio.src = url;
+      } else if (isPdf) {
+        mediaNode = document.createElement('iframe');
+        mediaNode.className = 'preview-frame';
+        mediaNode.title = 'PDF preview of ' + name;
+        mediaNode.addEventListener('load', ready);
+        previewMedia.appendChild(mediaNode);
+        mediaNode.src = url;
+      } else {
+        showPreviewFallback();
+        return true;
+      }
+      return true;
+    }
+
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var target = event.target;
+      var trigger = target && target.closest ? target.closest('[data-preview]') : null;
+      if (!trigger) return;
+      if (openPreview(trigger)) event.preventDefault();
+    });
+
+    previewClose.addEventListener('click', function () { previewDialog.close(); });
+    previewDialog.addEventListener('click', function (event) {
+      if (event.target === previewDialog) previewDialog.close();
+    });
+    previewDialog.addEventListener('close', function () {
+      // A queued close event must not clean up a preview opened right after.
+      if (previewDialog.open) return;
+      document.documentElement.classList.remove('preview-open');
+      clearPreviewMedia();
+      var trigger = previewTrigger;
+      previewTrigger = null;
+      if (trigger && trigger.isConnected) trigger.focus();
+    });
+
+    document.querySelectorAll('img[data-thumb]').forEach(function (img) {
+      img.addEventListener('error', function () { img.hidden = true; });
+      if (img.complete && img.naturalWidth === 0) img.hidden = true;
+    });
+
+    try {
+      var pendingFlash = sessionStorage.getItem('hs-flash');
+      if (pendingFlash) {
+        sessionStorage.removeItem('hs-flash');
+        var flashData = JSON.parse(pendingFlash);
+        if (flashData && flashData.message) {
+          window.hsToast(flashData.message, flashData.kind);
+        }
+      }
+    } catch (e) {}
   })();
   </script>
   {% block scripts %}{% endblock %}

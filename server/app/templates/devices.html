@@ -54,7 +54,7 @@
           <label class="rule-toggle">
             <span class="rule-icon" aria-hidden="true">{{ icon(icon_name, 16) }}</span>
             <span class="rule-label">{{ label }}</span>
-            <input type="checkbox" class="switch-input" data-rule="{{ media_type }}" {{ 'checked' if d.sync_rules[media_type] else '' }}>
+            <input type="checkbox" class="switch-input" data-rule="{{ media_type }}" aria-label="{{ label }} sync for {{ d.name }}" {{ 'checked' if d.sync_rules[media_type] else '' }}>
             <span class="switch" aria-hidden="true"></span>
           </label>
           {% endfor %}
@@ -67,15 +67,19 @@
           <span class="panel-note">Queued until the next check-in</span>
         </div>
         <div class="device-actions">
-          <button class="btn btn-primary btn-small" type="button" data-command="rescan" data-notice="Sync requested — the phone will scan at its next check-in.">{{ icon('zap', 15) }} Sync now</button>
-          <button class="btn btn-small" type="button" data-command="rescan" data-notice="Rescan requested — the phone will scan at its next check-in.">{{ icon('rescan', 15) }} Rescan</button>
           {% if d.paused %}
-          <button class="btn btn-small" type="button" data-command="resume" data-notice="Resume requested — syncing restarts at the next check-in.">{{ icon('play', 14) }} Resume</button>
+          <button class="btn btn-primary btn-small" type="button" data-command="resume" data-notice="Resume requested — syncing restarts at the next check-in." title="Allow the phone to sync again at its next check-in" aria-label="Resume syncing for {{ d.name }}">{{ icon('play', 14) }} Resume</button>
           {% else %}
-          <button class="btn btn-small" type="button" data-command="pause" data-notice="Pause requested — syncing stops at the next check-in.">{{ icon('pause', 14) }} Pause</button>
+          <button class="btn btn-primary btn-small" type="button" data-command="rescan" data-notice="Sync requested — the phone will scan at its next check-in." title="Ask the phone to check in and sync new media at its next check-in" aria-label="Sync now for {{ d.name }}">{{ icon('zap', 15) }} Sync now</button>
           {% endif %}
-          <button class="btn btn-small" type="button" data-command="unhide" data-notice="Unhide requested — the app icon returns at the next check-in.">{{ icon('eye', 15) }} Unhide icon</button>
-          <button class="btn btn-small btn-danger" type="button" data-forget>{{ icon('trash', 15) }} Forget device</button>
+          <button class="btn btn-small" type="button" data-command="rescan" data-notice="Rescan requested — the phone will scan at its next check-in." title="Clear the phone's scan cache and re-scan all media at its next check-in" aria-label="Rescan media on {{ d.name }}">{{ icon('rescan', 15) }} Rescan</button>
+          {% if not d.paused %}
+          <button class="btn btn-small" type="button" data-command="pause" data-notice="Pause requested — syncing stops at the next check-in." title="Stop the phone from uploading at its next check-in" aria-label="Pause syncing for {{ d.name }}">{{ icon('pause', 14) }} Pause</button>
+          {% endif %}
+          {% if d.hidden_icon %}
+          <button class="btn btn-small" type="button" data-command="unhide" data-notice="Unhide requested — the app icon returns at the next check-in." title="Restore the Home Syncer icon on the phone at its next check-in" aria-label="Unhide app icon on {{ d.name }}">{{ icon('eye', 15) }} Unhide icon</button>
+          {% endif %}
+          <button class="btn btn-small btn-danger" type="button" data-forget aria-label="Forget {{ d.name }}">{{ icon('trash', 15) }} Forget device</button>
         </div>
       </div>
     </div>
@@ -93,18 +97,25 @@
 {% endblock %}
 {% block scripts %}
 <script>
+try {
+  var pageUrl = new URL(window.location.href);
+  if (pageUrl.searchParams.has('notice')) {
+    history.replaceState(null, '', pageUrl.pathname);
+  }
+} catch (e) {}
+
 document.querySelectorAll('.device-card').forEach(function (card) {
   var id = card.dataset.device;
 
   card.querySelectorAll('[data-command]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
       if (btn.disabled) return;
-      btn.disabled = true;
+      window.hsBusy(btn, true, 'Queueing…');
       var res = await window.hsJson('/devices/' + id + '/commands', 'POST', { type: btn.dataset.command });
       if (res.ok) {
         location.href = '/devices?notice=' + encodeURIComponent(btn.dataset.notice || 'Command queued.');
       } else {
-        btn.disabled = false;
+        window.hsBusy(btn, false);
         window.hsToast(res.message, 'error');
       }
     });
@@ -120,27 +131,32 @@ document.querySelectorAll('.device-card').forEach(function (card) {
       danger: true
     });
     if (!ok) return;
-    forgetBtn.disabled = true;
+    window.hsBusy(forgetBtn, true, 'Forgetting…');
     var res = await window.hsJson('/devices/' + id + '/commands', 'POST', { type: 'forget' });
     if (res.ok) {
       location.href = '/devices?notice=' + encodeURIComponent('Device forgotten. Its files stay in your Library.');
     } else {
-      forgetBtn.disabled = false;
+      window.hsBusy(forgetBtn, false);
       window.hsToast(res.message, 'error');
     }
   });
 
   card.querySelectorAll('[data-rule]').forEach(function (input) {
     input.addEventListener('change', async function () {
+      if (input.disabled) return;
       var body = {};
       body[input.dataset.rule] = input.checked;
+      var toggle = input.closest('.rule-toggle');
+      input.disabled = true;
+      if (toggle) toggle.classList.add('is-busy');
       var res = await window.hsJson('/devices/' + id + '/sync-rules', 'PATCH', body);
+      input.disabled = false;
+      if (toggle) toggle.classList.remove('is-busy');
       if (!res.ok) {
         input.checked = !input.checked;
         window.hsToast(res.message, 'error');
         return;
       }
-      var toggle = input.closest('.rule-toggle');
       var label = toggle ? toggle.querySelector('.rule-label').textContent : 'Sync rule';
       window.hsToast(label + (input.checked ? ' syncing on' : ' syncing off'), 'success');
     });

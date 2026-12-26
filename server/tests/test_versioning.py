@@ -136,6 +136,39 @@ def test_missing_resources_return_404(client):
     assert client.get("/files/999/versions").status_code == 404
     assert client.post("/files/999/restore").status_code == 404
     assert client.delete("/files/999").status_code == 404
+    assert client.delete("/files/999/versions").status_code == 404
+
+
+def test_delete_all_versions_endpoint_removes_file_and_unreferenced_blobs(client, app):
+    device_id = register(client)
+    v1 = upload(client, device_id, "/DCIM/trip.jpg", b"version-1", chunk_size=4)
+    v2 = upload(client, device_id, "/DCIM/trip.jpg", b"version-22", chunk_size=4)
+    other = upload(client, device_id, "/DCIM/other.jpg", b"other-bytes", chunk_size=4)
+    copy = upload(client, device_id, "/DCIM/copy.jpg", b"version-22", chunk_size=4)
+
+    response = client.delete(f"/files/{v2['id']}/versions")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["deleted_count"] == 2
+    assert payload["original_path"] == "/DCIM/trip.jpg"
+    assert payload["stats"]["total_files"] == 2
+    assert payload["stats"]["all_count"] == 2
+    assert payload["stats"]["total_bytes"] == 21
+    assert payload["stats"]["total_bytes_label"] == "21 B"
+    assert payload["stats"]["latest_at_label"] not in ("", "Not yet")
+
+    assert not (app.state.data_dir / str(device_id) / v1["hash"]).exists()
+    # v2's content is still referenced by copy.jpg, so its shared blob stays.
+    assert (app.state.data_dir / str(device_id) / v2["hash"]).exists()
+    assert client.get(f"/files/{v1['id']}/versions").status_code == 404
+    assert client.get(f"/files/{v2['id']}/versions").status_code == 404
+    library = client.get("/library").json()["files"]
+    assert sorted(f["original_path"] for f in library) == [
+        "/DCIM/copy.jpg",
+        "/DCIM/other.jpg",
+    ]
+    assert client.get(f"/files/{copy['id']}/download").content == b"version-22"
+    assert client.get(f"/files/{other['id']}/download").content == b"other-bytes"
 
 
 def test_version_hash_dedup_reports_known_after_version_change(client):

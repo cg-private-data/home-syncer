@@ -4,7 +4,9 @@ Private, automatic media sync from Android phones to your own PC over Tailscale.
 
 - **`server/`** — FastAPI + SQLite PC server: per-device SHA-256 dedup, resumable chunked
   uploads, version history with restore/delete, device sync rules, remote commands, and
-  server-rendered dark-theme Library / Version History / Devices pages.
+  server-rendered dark-theme Library / Version History / Devices pages (Library sorting,
+  grid/list views, in-page photo/video/audio/PDF preview, and whole-file deletion with
+  confirmation and feedback).
 - **`app/`** — sideloaded Kotlin + Jetpack Compose Android app: auto-registers on first
   launch (no pairing code), requests media permissions with a one-time rationale, scans
   MediaStore and uploads in the background via WorkManager with resumable 1 MiB chunks
@@ -45,8 +47,8 @@ full setup, configuration, API, recovery-code and on-device verification details
 ## Tests
 
 ```bash
-cd server && uv run pytest -q                        # 37 tests
-cd app && ./gradlew testDebugUnitTest assembleDebug  # 19 unit tests + APK
+cd server && uv run pytest -q                        # 43 tests
+cd app && ./gradlew testDebugUnitTest assembleDebug  # 26 unit tests + APK
 ```
 
 Verified end to end on an Android 17 x86_64 emulator against the live FastAPI server:
@@ -64,7 +66,8 @@ needs a physical phone over Tailscale.
   because Tailscale encrypts the tunnel.
 - **Backup warning:** syncing to one PC is not a backup. Keep a second copy of the server's
   `data/` folder and `home_syncer.db` (another disk, NAS, or cloud backup). The phone's
-  media is never deleted by Home Syncer; deleting a version on the PC only affects the PC.
+  media is never deleted by Home Syncer; deleting a version or whole file on the PC only
+  affects the PC.
 - **Icon recovery:** after hiding the app icon in Settings, reopen the app by dialing
   `*#*#4357#*#*` on the phone keypad, or use **Unhide icon** on the PC Devices page while
   the phone can still reach the server.

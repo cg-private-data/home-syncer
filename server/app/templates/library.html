@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Library — Home Syncer{% endblock %}
-{% block topmeta %}{{ stats.total_files }} files &middot; {{ stats.total_bytes|filesize }}{% endblock %}
+{% block topmeta %}<span data-stat="topmeta">{{ stats.total_files }} file{{ '' if stats.total_files == 1 else 's' }} &middot; {{ stats.total_bytes|filesize }}</span>{% endblock %}
 {% block content %}
 <section class="hero hero-library">
   <div class="hero-copy">
@@ -12,11 +12,11 @@
   <dl class="stats-strip" aria-label="Library overview">
     <div class="stat">
       <dt>Files stored</dt>
-      <dd>{{ stats.total_files }} files</dd>
+      <dd data-stat="total-files">{{ stats.total_files }} file{{ '' if stats.total_files == 1 else 's' }}</dd>
     </div>
     <div class="stat">
       <dt>Space used</dt>
-      <dd>{{ stats.total_bytes|filesize }}</dd>
+      <dd data-stat="total-bytes">{{ stats.total_bytes|filesize }}</dd>
     </div>
     <div class="stat">
       <dt>Devices paired</dt>
@@ -24,19 +24,20 @@
     </div>
     <div class="stat">
       <dt>Last saved</dt>
-      <dd class="stat-time">{{ latest_at|humanize if latest_at else 'Not yet' }}</dd>
+      <dd class="stat-time" data-stat="latest-at">{{ latest_at|humanize if latest_at else 'Not yet' }}</dd>
     </div>
   </dl>
 </section>
 
-<section class="toolbar" aria-label="Filter your library">
+<section class="toolbar" aria-label="Filter and sort your library">
   <form class="toolbar-form" method="get" action="/">
     {% if range_ != 'all' %}<input type="hidden" name="range" value="{{ range_ }}">{% endif %}
+    <input type="hidden" name="view" value="{{ view }}">
     <label class="search-box">
       {{ icon('search', 17) }}
       <input class="search-input" type="search" name="q" value="{{ q }}" placeholder="Search by file name or path…" aria-label="Search files">
       {% if q %}
-      <a class="search-clear" href="/?range={{ range_ }}{% if device_id %}&amp;device_id={{ device_id }}{% endif %}" aria-label="Clear search">{{ icon('x', 14) }}</a>
+      <a class="search-clear" href="{{ list_url(q='') }}" aria-label="Clear search">{{ icon('x', 14) }}</a>
       {% endif %}
     </label>
     <div class="select-box">
@@ -48,37 +49,52 @@
         {% endfor %}
       </select>
     </div>
+    <div class="select-box select-sort">
+      {{ icon('sort', 15) }}
+      <select class="select" name="sort" aria-label="Sort files" onchange="this.form.submit()">
+        {% for value, label in sort_options %}
+        <option value="{{ value }}" {{ 'selected' if sort == value else '' }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
     <button class="btn btn-secondary search-submit" type="submit">Search</button>
   </form>
-  <div class="segmented" role="group" aria-label="Filter by time">
-    {% for value, label in [('all', 'All time'), ('today', 'Today'), ('7d', '7 days'), ('30d', '30 days')] %}
-    <a class="segment{{ ' active' if range_ == value else '' }}" href="/?range={{ value }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if device_id %}&amp;device_id={{ device_id }}{% endif %}"{% if range_ == value %} aria-current="true"{% endif %}>{{ label }}</a>
-    {% endfor %}
+  <div class="toolbar-side">
+    <div class="segmented" role="group" aria-label="Filter by time">
+      {% for value, label in [('all', 'All time'), ('today', 'Today'), ('7d', '7 days'), ('30d', '30 days')] %}
+      <a class="segment{{ ' active' if range_ == value else '' }}" href="{{ list_url(range=value) }}"{% if range_ == value %} aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </div>
+    <div class="view-switch" role="group" aria-label="Layout">
+      <a class="view-btn{{ ' active' if view == 'grid' else '' }}" href="{{ list_url(view='grid') }}" title="Grid view" aria-label="Grid view"{% if view == 'grid' %} aria-current="true"{% endif %}>{{ icon('grid', 16) }}</a>
+      <a class="view-btn{{ ' active' if view == 'list' else '' }}" href="{{ list_url(view='list') }}" title="List view" aria-label="List view"{% if view == 'list' %} aria-current="true"{% endif %}>{{ icon('list', 16) }}</a>
+    </div>
   </div>
 </section>
 
 <div class="results-head">
   <p class="results-count">
     {% if filters_active %}
-    Showing <strong>{{ files|length }}</strong> of {{ all_count }} file{{ '' if all_count == 1 else 's' }}{% if q %} matching <span class="query-chip">&ldquo;{{ q }}&rdquo;</span>{% endif %}
+    Showing <strong data-count-shown>{{ files|length }}</strong> of <span data-count-all>{{ all_count }}</span> <span data-count-noun>file{{ '' if all_count == 1 else 's' }}</span>{% if q %} matching <span class="query-chip">&ldquo;{{ q }}&rdquo;</span>{% endif %}
     {% else %}
-    <strong>{{ all_count }}</strong> file{{ '' if all_count == 1 else 's' }} in your library
+    <strong data-count-all data-count-shown>{{ all_count }}</strong> <span data-count-noun>file{{ '' if all_count == 1 else 's' }}</span> in your library
     {% endif %}
   </p>
   {% if filters_active %}
-  <a class="reset-link" href="/">{{ icon('x', 13) }} Clear filters</a>
+  <a class="reset-link" href="{{ list_url(q='', device_id='', range='all') }}">{{ icon('x', 13) }} Clear filters</a>
   {% endif %}
 </div>
 
 {% if files %}
-<div class="media-grid">
+<div class="media-grid{{ ' is-list' if view == 'list' else '' }}">
   {% for f in files %}
   {% set kind = f|media_label %}
   {% set name = f.original_path|basename %}
-  <article class="media-card" data-kind="{{ kind|lower }}">
-    <a class="media-preview" href="/files/{{ f.id }}/download" target="_blank" rel="noopener" aria-label="Preview {{ name }}">
+  <article class="media-card" data-kind="{{ kind|lower }}" data-file-id="{{ f.id }}">
+    <a class="media-preview" href="/files/{{ f.id }}/download" data-preview="{{ f.id }}" data-preview-name="{{ name }}" data-preview-kind="{{ kind|lower }}" data-preview-mime="{{ f.mime_type or '' }}" data-preview-meta="{{ kind }} &middot; {{ f.size|filesize }} &middot; {{ f.device_name }}" aria-haspopup="dialog" aria-label="Preview {{ name }}">
       {% if kind == 'Photo' %}
-      <img src="/files/{{ f.id }}/download" alt="" loading="{{ 'eager' if loop.index0 < 8 else 'lazy' }}" decoding="async">
+      <div class="media-art art-file" aria-hidden="true">{{ icon('image', 38, 1.4) }}</div>
+      <img src="/files/{{ f.id }}/download" alt="" loading="{{ 'eager' if loop.index0 < 8 else 'lazy' }}" decoding="async" data-thumb>
       {% elif kind == 'Video' %}
       <div class="media-art art-video">
         <span class="play-orb">{{ icon('play', 22) }}</span>
@@ -100,8 +116,11 @@
     </a>
     <div class="media-body">
       <div class="media-title-row">
-        <h2 class="media-title"><a href="/files/{{ f.id }}/download" target="_blank" rel="noopener" title="{{ f.original_path }}">{{ name }}</a></h2>
-        <a class="icon-btn" href="/files/{{ f.id }}/download?download=1" title="Download original" aria-label="Download {{ name }}">{{ icon('download', 16) }}</a>
+        <h2 class="media-title"><a href="/files/{{ f.id }}/download" data-preview="{{ f.id }}" data-preview-name="{{ name }}" data-preview-kind="{{ kind|lower }}" data-preview-mime="{{ f.mime_type or '' }}" data-preview-meta="{{ kind }} &middot; {{ f.size|filesize }} &middot; {{ f.device_name }}" aria-haspopup="dialog" title="{{ f.original_path }}">{{ name }}</a></h2>
+        <div class="media-actions">
+          <a class="icon-btn" href="/files/{{ f.id }}/download?download=1" title="Download original" aria-label="Download {{ name }}">{{ icon('download', 16) }}</a>
+          <button class="icon-btn icon-btn-danger" type="button" data-delete-file="{{ f.id }}" data-name="{{ name }}" data-versions="{{ f.version_count }}" title="Delete file and its versions" aria-label="Delete {{ name }}{% if f.version_count > 1 %} and its versions{% endif %}">{{ icon('trash', 16) }}</button>
+        </div>
       </div>
       <p class="media-device" title="{{ f.device_name }}">{{ icon('smartphone', 13) }} <span>{{ f.device_name }}</span></p>
       <div class="media-foot">
@@ -116,14 +135,103 @@
 </div>
 {% else %}
 <div class="empty-state">
+  {% if filters_active %}
+  <div class="empty-icon" aria-hidden="true">{{ icon('search', 30, 1.5) }}</div>
+  <h2 class="empty-title">No matching files</h2>
+  <p class="empty-text">Nothing matches these filters. Try a different search, device or time range.</p>
+  <a class="btn btn-primary" href="{{ list_url(q='', device_id='', range='all') }}">Clear filters</a>
+  {% else %}
   <div class="empty-icon" aria-hidden="true">{{ icon('inbox', 30, 1.5) }}</div>
   <h2 class="empty-title">No synced files yet</h2>
-  {% if filters_active %}
-  <p class="empty-text">Nothing matches these filters. Try a different search, device or time range.</p>
-  <a class="btn btn-primary" href="/">Clear filters</a>
-  {% else %}
   <p class="empty-text">Open Home Syncer on your phone — it registers automatically and starts syncing photos, videos and audio to this PC.</p>
   {% endif %}
 </div>
 {% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  function setText(selector, value) {
+    document.querySelectorAll(selector).forEach(function (el) { el.textContent = value; });
+  }
+
+  function updateLibraryChrome(data) {
+    var stats = data && data.stats;
+    if (!stats) return;
+    var total = Number(stats.total_files) || 0;
+    var fileLabel = total === 1 ? ' file' : ' files';
+    var shownEl = document.querySelector('[data-count-shown]');
+    var previousShown = shownEl ? (parseInt(shownEl.textContent, 10) || 0) : 0;
+    var nextShown = Math.max(0, previousShown - 1);
+    setText('[data-count-all]', String(total));
+    setText('[data-count-shown]', String(nextShown));
+    setText('[data-count-noun]', total === 1 ? 'file' : 'files');
+    setText('[data-stat="total-files"]', total + fileLabel);
+    setText('[data-stat="total-bytes"]', stats.total_bytes_label || '0 B');
+    setText('[data-stat="latest-at"]', stats.latest_at_label || 'Not yet');
+    setText('[data-stat="topmeta"]', total + fileLabel + ' \u00b7 ' + (stats.total_bytes_label || '0 B'));
+  }
+
+  var searchInput = document.querySelector('.search-input');
+  var serverQuery = {{ q|tojson }};
+  document.querySelectorAll('.toolbar-side a').forEach(function (link) {
+    link.addEventListener('click', function (event) {
+      if (!searchInput || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var typed = searchInput.value.trim();
+      if (typed === (serverQuery || '').trim()) return;
+      event.preventDefault();
+      var url = new URL(link.href, window.location.href);
+      if (typed) url.searchParams.set('q', typed);
+      else url.searchParams.delete('q');
+      window.location.href = url.toString();
+    });
+  });
+
+  document.querySelectorAll('[data-delete-file]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (btn.disabled) return;
+      var card = btn.closest('.media-card');
+      var name = btn.dataset.name || 'this file';
+      var versions = parseInt(btn.dataset.versions, 10) || 1;
+      var body = versions > 1
+        ? 'This permanently removes \u201c' + name + '\u201d and all ' + versions + ' versions from your PC. The file on your phone is untouched.'
+        : 'This permanently removes \u201c' + name + '\u201d from your PC. The file on your phone is untouched.';
+      var ok = await window.hsConfirm({
+        title: 'Delete this file?',
+        body: body,
+        confirmLabel: versions > 1 ? 'Delete file + versions' : 'Delete file',
+        danger: true
+      });
+      if (!ok) return;
+      window.hsBusy(btn, true);
+      if (card) card.classList.add('is-deleting');
+      var res = await window.hsJson('/files/' + btn.dataset.deleteFile + '/versions', 'DELETE');
+      if (!res.ok) {
+        window.hsBusy(btn, false);
+        if (card) card.classList.remove('is-deleting');
+        window.hsToast(res.message || 'Could not delete the file.', 'error');
+        return;
+      }
+      var summary = 'Deleted \u201c' + name + '\u201d' + (versions > 1 ? ' and ' + versions + ' versions' : '') + '.';
+      var remainingCards = document.querySelectorAll('.media-card').length - 1;
+      if (remainingCards <= 0) {
+        window.hsFlash(summary, 'success');
+        setTimeout(function () { location.reload(); }, 140);
+        return;
+      }
+      var focusTarget = card ? (card.previousElementSibling || card.nextElementSibling) : null;
+      updateLibraryChrome(res.data);
+      if (card) {
+        card.classList.add('is-removing');
+        setTimeout(function () {
+          card.remove();
+          var link = focusTarget && focusTarget.querySelector('.media-preview');
+          if (link) link.focus();
+        }, 200);
+      }
+      window.hsToast(summary, 'success');
+    });
+  });
+})();
+</script>
 {% endblock %}
