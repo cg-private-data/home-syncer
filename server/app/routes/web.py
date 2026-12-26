@@ -215,11 +215,13 @@ def _device_status(device: dict, now) -> tuple[str, str]:
 
 def render_devices_page(request: Request, session: Session, notice: str | None = None):
     devices = services.list_devices(session)
+    library_files = services.list_library(session)
     now = utcnow()
     devices_view = []
     for device in devices:
         item = dict(device)
         item["status"], item["status_label"] = _device_status(item, now)
+        item["remote_actions"] = services.recent_remote_actions(session, device["id"])
         devices_view.append(item)
     if notice is None:
         notice = request.query_params.get("notice", "")
@@ -230,6 +232,7 @@ def render_devices_page(request: Request, session: Session, notice: str | None =
             "active": "devices",
             "devices": devices,
             "devices_view": devices_view,
+            "library_files": library_files,
             "notice": notice.strip()[:200],
         },
     )

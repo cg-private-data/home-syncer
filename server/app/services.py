@@ -1,7 +1,9 @@
 import json
 import logging
 from collections import Counter
+from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from sqlalchemy import func, select, update
@@ -13,6 +15,7 @@ from .models import (
     Device,
     DeviceSyncRule,
     FileRecord,
+    RemoteAction,
     UploadSession,
 )
 from .timeutil import iso, parse_utc, utcnow
@@ -21,6 +24,14 @@ logger = logging.getLogger("home_syncer")
 
 MEDIA_TYPES = ("photo", "video", "audio")
 COMMAND_TYPES = ("rescan", "pause", "resume", "unhide", "forget")
+REMOTE_ACTION_TTL = timedelta(hours=24)
+REMOTE_ACTION_TYPES = (
+    "open_url",
+    "launch_app",
+    "share_text",
+    "compose_message",
+    "open_file",
+)
 
 
 class ServiceError(Exception):
@@ -200,11 +211,30 @@ def checkin(session: Session, device_id: int, values: dict) -> dict:
         .where(Command.device_id == device.id, Command.status == "pending")
         .order_by(Command.id)
     ).all()
+    expire_remote_actions(session, device.id)
+    actions = session.scalars(
+        select(RemoteAction)
+        .where(RemoteAction.device_id == device.id, RemoteAction.status == "pending")
+        .order_by(RemoteAction.id)
+    ).all()
+    serialized_actions = []
+    for action in actions:
+        serialized = serialize_remote_action(action, include_payload=True)
+        if action.type == "open_file" and serialized.get("payload") is not None:
+            file = session.get(FileRecord, serialized["payload"]["file_id"])
+            if file is not None:
+                serialized["payload"].update(
+                    file_name=file.original_path.replace("\\", "/").rsplit("/", 1)[-1],
+                    mime_type=file.mime_type,
+                    size=file.size,
+                )
+        serialized_actions.append(serialized)
     rules = rules_map(session, device.id)
     return {
         "device": serialize_device(device, rules, device_storage_used(session, device.id)),
         "sync_rules": rules,
         "commands": [serialize_command(c) for c in pending],
+        "actions": serialized_actions,
     }
 
 
@@ -222,6 +252,19 @@ def queue_command(session: Session, device_id: int, command_type: str) -> dict:
             update(Command)
             .where(Command.device_id == device.id, Command.status == "pending")
             .values(status="done", acknowledged_at=now)
+        )
+        session.execute(
+            update(RemoteAction)
+            .where(
+                RemoteAction.device_id == device.id,
+                RemoteAction.status.in_(("pending", "blocked")),
+            )
+            .values(
+                status="failed",
+                payload_json=None,
+                result="device forgotten",
+                completed_at=now,
+            )
         )
         device.revoked_at = now
         command = Command(
@@ -294,6 +337,209 @@ def ack_command(session: Session, device_id: int, command_id: int) -> dict:
             type=command.type,
         )
     return serialize_command(command)
+
+
+# --- Remote actions -----------------------------------------------------------
+
+
+def serialize_remote_action(action: RemoteAction, *, include_payload: bool = False) -> dict:
+    data = {
+        "id": action.id,
+        "device_id": action.device_id,
+        "type": action.type,
+        "status": action.status,
+        "result": action.result,
+        "created_at": iso(action.created_at),
+        "expires_at": iso(action.expires_at),
+        "completed_at": iso(action.completed_at),
+    }
+    if include_payload and action.payload_json is not None:
+        data["payload"] = json.loads(action.payload_json)
+    return data
+
+
+def _validate_remote_action_payload(action_type: str, payload: dict) -> dict:
+    fields = {
+        "open_url": {"url"},
+        "launch_app": set(),
+        "share_text": {"text"},
+        "compose_message": {"recipient", "text"},
+        "open_file": {"file_id"},
+    }
+    if action_type not in REMOTE_ACTION_TYPES:
+        raise ServiceError(422, "unknown remote action")
+    if set(payload) != fields[action_type]:
+        raise ServiceError(422, "invalid payload fields for remote action")
+
+    if action_type == "open_url":
+        url = payload["url"]
+        if not isinstance(url, str) or not 1 <= len(url) <= 2048:
+            raise ServiceError(422, "url must be 1–2048 characters")
+        if any(char.isspace() or ord(char) < 32 for char in url):
+            raise ServiceError(422, "url must not contain whitespace or control characters")
+        try:
+            parsed = urlsplit(url)
+            valid_port = parsed.port is None or 1 <= parsed.port <= 65535
+        except ValueError:
+            valid_port = False
+            parsed = None
+        if (
+            parsed is None
+            or parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or not valid_port
+        ):
+            raise ServiceError(422, "url must be a valid http or https address without credentials")
+        return {"url": url}
+
+    if action_type == "launch_app":
+        return {}
+
+    if action_type == "share_text":
+        text = payload["text"]
+        if not isinstance(text, str) or not text.strip() or len(text) > 8192:
+            raise ServiceError(422, "text must be 1–8192 characters")
+        return {"text": text}
+
+    if action_type == "compose_message":
+        recipient = payload["recipient"]
+        text = payload["text"]
+        recipient_body = (
+            recipient[1:]
+            if isinstance(recipient, str) and recipient.startswith("+")
+            else recipient
+        )
+        if (
+            not isinstance(recipient, str)
+            or not 3 <= len(recipient) <= 32
+            or not recipient_body
+            or any(char not in "0123456789 ()-" for char in recipient_body)
+            or sum("0" <= char <= "9" for char in recipient) < 3
+        ):
+            raise ServiceError(422, "recipient must be a phone number")
+        if not isinstance(text, str) or not text.strip() or len(text) > 8192:
+            raise ServiceError(422, "text must be 1–8192 characters")
+        return {"recipient": recipient, "text": text}
+
+    file_id = payload["file_id"]
+    if isinstance(file_id, bool) or not isinstance(file_id, int) or file_id < 1:
+        raise ServiceError(422, "file_id must be a positive integer")
+    return {"file_id": file_id}
+
+
+def expire_remote_actions(session: Session, device_id: int) -> None:
+    now = utcnow()
+    expired = session.scalars(
+        select(RemoteAction).where(
+            RemoteAction.device_id == device_id,
+            RemoteAction.status.in_(("pending", "blocked")),
+            RemoteAction.expires_at <= now,
+        )
+    ).all()
+    if not expired:
+        return
+    for action in expired:
+        action.status = "expired"
+        action.payload_json = None
+        action.result = "expired before execution"
+        action.completed_at = now
+    session.commit()
+    for action in expired:
+        log_event("remote_action_expired", action_id=action.id, device_id=device_id)
+
+
+def queue_remote_action(
+    session: Session, device_id: int, action_type: str, payload: dict
+) -> dict:
+    device = get_device(session, device_id)
+    normalized = _validate_remote_action_payload(action_type, payload)
+    if action_type == "open_file" and session.get(FileRecord, normalized["file_id"]) is None:
+        raise ServiceError(404, "file not found")
+
+    now = utcnow()
+    action = RemoteAction(
+        device_id=device.id,
+        type=action_type,
+        payload_json=json.dumps(normalized, separators=(",", ":")),
+        status="pending",
+        created_at=now,
+        expires_at=now + REMOTE_ACTION_TTL,
+    )
+    session.add(action)
+    session.commit()
+    session.refresh(action)
+    log_event("remote_action_queued", action_id=action.id, device_id=device.id, type=action.type)
+    return serialize_remote_action(action)
+
+
+def recent_remote_actions(session: Session, device_id: int, limit: int = 8) -> list[dict]:
+    get_device(session, device_id)
+    expire_remote_actions(session, device_id)
+    actions = session.scalars(
+        select(RemoteAction)
+        .where(RemoteAction.device_id == device_id)
+        .order_by(RemoteAction.id.desc())
+        .limit(limit)
+    ).all()
+    return [serialize_remote_action(action) for action in reversed(actions)]
+
+
+def update_remote_action_status(
+    session: Session,
+    device_id: int,
+    action_id: int,
+    status: str,
+    detail: str | None = None,
+) -> dict:
+    device = get_device(session, device_id)
+    action = session.get(RemoteAction, action_id)
+    if action is None or action.device_id != device.id:
+        raise ServiceError(404, "remote action not found")
+    if status not in {"blocked", "handed_off", "declined", "failed"}:
+        raise ServiceError(422, "invalid remote action status")
+    if action.status in {"handed_off", "declined", "failed", "expired"}:
+        if action.status == status:
+            return serialize_remote_action(action)
+        raise ServiceError(409, "remote action is already finished")
+    if status == "blocked" and action.status not in {"pending", "blocked"}:
+        raise ServiceError(409, "remote action cannot be blocked")
+
+    action.status = status
+    action.result = detail.strip()[:200] if detail and detail.strip() else status
+    if status != "blocked":
+        action.payload_json = None
+        action.completed_at = utcnow()
+    session.commit()
+    session.refresh(action)
+    log_event(
+        "remote_action_updated",
+        action_id=action.id,
+        device_id=device.id,
+        type=action.type,
+        status=action.status,
+    )
+    return serialize_remote_action(action)
+
+
+def retry_remote_action(session: Session, device_id: int, action_id: int) -> dict:
+    device = get_device(session, device_id)
+    action = session.get(RemoteAction, action_id)
+    if action is None or action.device_id != device.id:
+        raise ServiceError(404, "remote action not found")
+    expire_remote_actions(session, device_id)
+    session.refresh(action)
+    if action.status == "pending":
+        return serialize_remote_action(action)
+    if action.status != "blocked":
+        raise ServiceError(409, "only blocked actions can be retried")
+    action.status = "pending"
+    action.result = None
+    session.commit()
+    session.refresh(action)
+    log_event("remote_action_retried", action_id=action.id, device_id=device.id)
+    return serialize_remote_action(action)
 
 
 # --- Files, dedup, versions ---------------------------------------------------

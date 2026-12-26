@@ -142,6 +142,16 @@ contacts and never deletes or edits your media.
     and the app runs the same local revoke path. It never silently re-registers; Home
     shows "Device forgotten" with a "Connect again" action that registers a fresh device.
   Each processed command is acknowledged via `POST /devices/{id}/commands/{cmd_id}/ack`.
+- **Remote actions:** the check-in response can include allowlisted requests from the PC:
+  open a validated HTTP(S) URL, choose and launch an installed app on the phone, share
+  text/link, compose an SMS with a manually entered number and prefilled text, or download
+  a Library file. Android posts a private notification; tapping it opens a review screen
+  before continuing. Messages are only opened in the SMS composer and are never sent by
+  Home Syncer. App selection stays on the phone; the installed-app list is not sent to the
+  PC. Android 13+ notification permission is required; if notifications are disabled, the
+  action is marked blocked and can be retried from the PC Devices page. Actions expire
+  after 24 hours. Downloaded files are checked against the server-reported size, saved in
+  app cache, and shared through a temporary `content://` URI.
 - **Server-side sync rules:** toggling Photos / Video / Audio in Settings calls
   `PATCH /devices/{id}/sync-rules` (and re-syncs). Scan and upload skip disabled types;
   if the phone is offline the change is rejected with a toast and the switch snaps back
@@ -188,8 +198,9 @@ and it is not a security boundary — use Android's screen lock for that.
 - **Settings:** server list (default shown as "Home PC", added servers by host; tap to
   switch active server, active marked with a green dot), **Add another server** dialog
   (validates/normalizes host:port or full http(s) URL, rejects credentials/paths/query,
-  adds and switches), Privacy toggle with the recovery-code hint, and Sync switches for
-  Photos / Video / Audio. Footer notes sideload-only icon hiding.
+  adds and switches), Privacy toggle with the recovery-code hint, Remote Actions
+  notification permission, and Sync switches for Photos / Video / Audio. Footer notes
+  sideload-only icon hiding.
 
 ## Network and security
 
@@ -199,8 +210,10 @@ VPN app is required. Only `.onion` requests use the local SOCKS proxy; LAN HTTP 
 direct. `usesCleartextTraffic="true"` is enabled because the app uses plain HTTP over the
 LAN and to the local Tor proxy; Tor encrypts the onion traffic end to end. The server has
 no authentication by design for this MVP — anyone with the onion address or LAN access
-can reach it, so do not share the address or expose port 8000 to the public internet. `allowBackup="false"` keeps the local
-database and server URLs out of Android cloud backups.
+can reach it, so do not share the address or expose port 8000 to the public internet.
+Remote actions are limited to reviewed browser/app/share handoffs; they cannot run shell
+commands or arbitrary code. `allowBackup="false"` keeps the local database and server URLs
+out of Android cloud backups.
 
 ## Tests
 
@@ -218,13 +231,14 @@ JVM unit tests cover:
 - `ChunkedUploaderTest` — chunk planning, ordered upload, skipping received chunks on
   resume, local stream failures wrapped as `MediaReadException`
 - `HomeSyncerApiTest` — MockWebServer checks of every wire endpoint/payload (register,
-  check-in with rules + commands, dedup check, resumable upload init/chunk/complete, ack,
-  sync-rule patch, 403 error code, parsed error details and malformed 2xx bodies)
+  check-in with rules, commands + typed actions, dedup check, resumable upload,
+  command/action acknowledgements, sync-rule patch, streamed Library file downloads with
+  size validation, 403 responses, parsed error details and malformed 2xx bodies)
 - `SyncErrorsTest` — retry policy, upload/device error classification, user-facing wording
 - `RelativeTimeTest` — Home "Last synced" formatting
 - `OutgoingCallReceiverTest` — recovery-code matching for the secondary outgoing-call path
 
-30 JVM unit tests total.
+32 JVM unit tests total.
 
 Full build:
 

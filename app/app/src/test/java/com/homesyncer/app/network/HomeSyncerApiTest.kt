@@ -1,6 +1,7 @@
 package com.homesyncer.app.network
 
 import kotlinx.coroutines.runBlocking
+import okio.Buffer
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -64,12 +65,18 @@ class HomeSyncerApiTest {
                  "sync_rules":{"photo":true,"video":true,"audio":false},"storage_used":0},
                 "sync_rules":{"photo":true,"video":true,"audio":false},
                 "commands":[{"id":3,"type":"rescan","status":"pending"},
-                            {"id":4,"type":"unhide","status":"pending"}]}"""
+                            {"id":4,"type":"unhide","status":"pending"}],
+                "actions":[{"id":9,"device_id":7,"type":"compose_message","status":"pending",
+                            "payload":{"recipient":"+15551234567","text":"Hello"}}]}"""
         )
         val response = api.checkin(7, hiddenIcon = true, paused = false)
         assertEquals(2, response.commands.size)
         assertEquals("rescan", response.commands[0].type)
         assertEquals("unhide", response.commands[1].type)
+        assertEquals(1, response.actions.size)
+        assertEquals("compose_message", response.actions[0].type)
+        assertEquals("+15551234567", response.actions[0].payload.recipient)
+        assertEquals("Hello", response.actions[0].payload.text)
         assertFalse(response.syncRules.audio)
 
         val request = server.takeRequest()
@@ -147,6 +154,65 @@ class HomeSyncerApiTest {
         val body = patchRequest.body.readUtf8()
         assertTrue(body.contains("\"photo\":false"))
         assertFalse(body.contains("\"video\""))
+    }
+
+    @Test
+    fun remoteActionStatusAndFileDownloadUseSafeDeviceScopedFlows() = runBlocking {
+        json(
+            200,
+            """{"id":11,"device_id":7,"type":"open_file","status":"handed_off"}"""
+        )
+        val status = api.updateRemoteActionStatus(7, 11, "handed_off", "opened on phone")
+        assertEquals("handed_off", status.status)
+        val statusRequest = server.takeRequest()
+        assertEquals("POST", statusRequest.method)
+        assertEquals("/devices/7/actions/11/status", statusRequest.path)
+        val statusBody = statusRequest.body.readUtf8()
+        assertTrue(statusBody.contains("\"status\":\"handed_off\""))
+        assertTrue(statusBody.contains("\"detail\":\"opened on phone\""))
+
+        val bytes = byteArrayOf(0, 1, 2, -1, 42)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "video/mp4")
+                .setBody(Buffer().write(bytes))
+        )
+        val directory = java.nio.file.Files.createTempDirectory("homesyncer-action-test").toFile()
+        val destination = java.io.File(directory, "video.bin")
+        try {
+            assertEquals("video/mp4", api.downloadFile(42, destination, bytes.size.toLong()))
+            assertArrayEquals(bytes, destination.readBytes())
+            val downloadRequest = server.takeRequest()
+            assertEquals("GET", downloadRequest.method)
+            assertEquals("/files/42/download?download=1", downloadRequest.path)
+        } finally {
+            destination.delete()
+            directory.delete()
+        }
+    }
+
+    @Test
+    fun fileDownloadRejectsUnexpectedLengthBeforeWriting() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(Buffer().write(byteArrayOf(1, 2, 3)))
+        )
+        val directory = java.nio.file.Files.createTempDirectory("homesyncer-action-size-test").toFile()
+        val destination = java.io.File(directory, "video.bin")
+        try {
+            try {
+                api.downloadFile(42, destination, expectedSize = 2)
+                fail("expected ApiException")
+            } catch (e: ApiException) {
+                assertEquals(502, e.code)
+            }
+            assertFalse(destination.exists())
+        } finally {
+            destination.delete()
+            directory.delete()
+        }
     }
 
     @Test

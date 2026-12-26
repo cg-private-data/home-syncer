@@ -149,6 +149,37 @@ class SyncEngine(
             }
             if (forceRescan) Log.i(TAG, "rescan_requested url=$url")
 
+            for (action in checkin.actions) {
+                try {
+                    if (!RemoteActionNotifications.hasPermission(appContext)) {
+                        api.updateRemoteActionStatus(
+                            deviceId,
+                            action.id,
+                            "blocked",
+                            "notifications disabled"
+                        )
+                        continue
+                    }
+                    try {
+                        RemoteActionNotifications.post(appContext, url, deviceId, action)
+                    } catch (e: SecurityException) {
+                        api.updateRemoteActionStatus(
+                            deviceId,
+                            action.id,
+                            "blocked",
+                            "notifications disabled"
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(
+                        TAG,
+                        "remote_action_notify_failed id=${action.id} type=${action.type} message=${e.message}"
+                    )
+                }
+            }
+
             if (state.paused) {
                 Log.i(TAG, "sync_paused url=$url")
                 return SyncOutcome.SUCCESS

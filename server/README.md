@@ -74,7 +74,9 @@ Open the PC pages in a browser:
 ## Tailscale
 
 Home Syncer has **no login or pairing code**. It trusts anyone who can reach the API, so
-keep it on your private tailnet and never port-forward it to the public internet.
+keep it on your private tailnet and never port-forward it to the public internet. Remote
+actions are allowlisted app/browser/share handoffs, not shell execution, but anyone with
+API access can still queue them; each one requires review on the phone.
 
 1. Install Tailscale on the PC and on the Android phone and sign in to the same tailnet.
 2. Find the PC's Tailscale address: `tailscale ip -4` (for example `100.118.72.9`) or its
@@ -107,12 +109,16 @@ JSON endpoints (the HTML pages are served on the same paths when the request sen
 | --- | --- |
 | `GET /health` | Liveness check |
 | `POST /devices/register` `{name}` | Create a device (no auth code, 201) |
-| `POST /devices/{id}/checkin` `{hidden_icon?, paused?}` | Update `last_seen_at`/state; returns `device`, `sync_rules`, pending `commands` |
+| `POST /devices/{id}/checkin` `{hidden_icon?, paused?}` | Update `last_seen_at`/state; returns `device`, `sync_rules`, pending `commands` and typed `actions` |
 | `GET /devices` | List non-revoked devices |
 | `PATCH /devices/{id}/sync-rules` `{photo?, video?, audio?}` | Change per-device sync rules |
 | `POST /devices/{id}/commands` `{type}` | Queue `rescan`, `pause`, `resume`, `unhide`, or `forget` |
 | `GET /devices/{id}/commands/pending` | List pending commands |
 | `POST /devices/{id}/commands/{cmd_id}/ack` | Mark a command done (idempotent) |
+| `POST /devices/{id}/actions` `{type, payload}` | Queue a typed, review-on-phone action |
+| `GET /devices/{id}/actions` | List recent action statuses (payloads are not returned) |
+| `POST /devices/{id}/actions/{action_id}/status` `{status, detail?}` | Report blocked, handed off, declined, or failed |
+| `POST /devices/{id}/actions/{action_id}/retry` | Requeue a blocked action before it expires |
 | `POST /files/check` `{device_id, hash}` | Per-device hash dedup lookup → `{known}` |
 | `POST /files/upload` `{device_id, hash, original_path, size, mime_type?, chunk_size?}` | Start a resumable upload session |
 | `GET /files/upload/{upload_id}` | Session status and received chunk indices |
@@ -138,6 +144,14 @@ JSON endpoints (the HTML pages are served on the same paths when the request sen
 - **Commands and state:** `pause`/`resume`/`unhide` immediately update device state when
   queued, and acking re-applies the authoritative effect (so a stale check-in from the
   phone cannot win a race). `unhide` ack clears `hidden_icon`.
+- **Remote actions:** `open_url` accepts only credential-free HTTP(S) URLs; `launch_app`
+  lets the user choose a launchable app on the phone; `share_text` opens Android's share
+  flow; `compose_message` opens an SMS composer for a manually entered phone number and
+  body; `open_file` refers to an existing Library file ID. Actions expire after 24 hours.
+  The phone must show a notification and the user reviews the exact data before continuing.
+  Messages are never sent automatically. Notification-denied actions are marked blocked and
+  can be retried from Devices. Terminal actions and forgotten-device actions have their
+  payloads cleared; action payload contents are not written to server logs.
 - **Forget:** sets `revoked_at` immediately, marks pending commands done, and returns 403
   for every device-facing endpoint afterwards (including `/files/check`, uploads, check-in,
   commands, and rule updates). Existing files stay in the Library and Version History.
@@ -157,8 +171,10 @@ The server logs one line per event at `INFO` level on the `home_syncer` logger, 
 ```
 
 Other events: `device_registered`, `sync_rules_updated`, `command_queued`,
-`device_forgotten`, `upload_started`, `upload_failed`, `file_restored`, `file_deleted`.
-String values are JSON-quoted so each event stays on a single line.
+`device_forgotten`, `remote_action_queued`, `remote_action_updated`,
+`remote_action_retried`, `remote_action_expired`, `upload_started`, `upload_failed`,
+`file_restored`, `file_deleted`. Action payload contents are omitted. String values are
+JSON-quoted so each event stays on a single line.
 
 ## Tests
 
@@ -169,10 +185,10 @@ uv run pytest -q
 
 The suite uses FastAPI `TestClient` with isolated temp data dirs/DBs and covers devices,
 check-in, sync rules, dedup, chunked/resumable uploads, hash verification, version
-restore/delete, whole-file version-family deletion, commands/forget revocation, web pages
-(filters, sorting, grid/list view, in-page preview dialog, delete controls, XSS escaping),
-and structured log
-lines.
+restore/delete, whole-file version-family deletion, commands/forget revocation, typed
+remote-action validation/expiry/retry/status/payload clearing, web pages (filters, sorting,
+grid/list view, in-page preview dialog, delete controls, remote-action forms/status, XSS
+escaping), and structured log lines.
 
 ## Project layout
 
@@ -181,7 +197,7 @@ server/
   app/
     main.py          # create_app factory, error handler, static mount
     config.py        # HOME_SYNCER_* settings
-    models.py        # SQLAlchemy models (devices, rules, uploads, files, commands)
+    models.py        # SQLAlchemy models (devices, rules, uploads, files, commands, actions)
     services.py      # business logic + structured log_event()
     storage.py       # atomic chunks, blob assembly/verification
     routes/          # devices.py, files.py, web.py

@@ -82,6 +82,78 @@
           <button class="btn btn-small btn-danger" type="button" data-forget aria-label="Forget {{ d.name }}">{{ icon('trash', 15) }} Forget device</button>
         </div>
       </div>
+
+      <div class="device-panel remote-action-panel">
+        <div class="panel-head">
+          <h3 class="panel-title">Remote actions</h3>
+          <span class="panel-note">Review on the phone before anything opens</span>
+        </div>
+        <form class="remote-action-form" data-action-form>
+          <label class="remote-action-kind">
+            <span>Action</span>
+            <select class="select" data-action-type aria-label="Remote action for {{ d.name }}">
+              <option value="open_url">Open a website or video link</option>
+              <option value="launch_app">Choose and launch an app</option>
+              <option value="share_text">Share text or a link</option>
+              <option value="compose_message">Compose an SMS</option>
+              <option value="open_file">Open a Library file or video</option>
+            </select>
+          </label>
+          <div class="remote-action-fields">
+            <label class="remote-action-field" data-action-fields="open_url">
+              <span>HTTP or HTTPS URL</span>
+              <input class="remote-action-input" type="url" maxlength="2048" data-field="url" placeholder="https://…">
+            </label>
+            <div class="remote-action-field" data-action-fields="launch_app" hidden>
+              <span>Choose an installed app on the phone after reviewing this action.</span>
+            </div>
+            <label class="remote-action-field" data-action-fields="share_text" hidden>
+              <span>Text or link</span>
+              <textarea class="remote-action-input" maxlength="8192" data-field="text" rows="3" placeholder="Text to share"></textarea>
+            </label>
+            <div class="remote-action-field" data-action-fields="compose_message" hidden>
+              <label>
+                <span>Recipient phone number</span>
+                <input class="remote-action-input" type="tel" maxlength="32" data-field="recipient" placeholder="+1 555 123 4567">
+              </label>
+              <label>
+                <span>Message (the phone will not send it automatically)</span>
+                <textarea class="remote-action-input" maxlength="8192" data-field="text" rows="3" placeholder="Message to prefill"></textarea>
+              </label>
+            </div>
+            <label class="remote-action-field" data-action-fields="open_file" hidden>
+              <span>Choose a current Library item</span>
+              <select class="select" data-field="file_id" {% if not library_files %}disabled{% endif %}>
+                <option value="">{% if library_files %}Select a file{% else %}No Library files yet{% endif %}</option>
+                {% for file in library_files %}
+                <option value="{{ file.id }}">{{ file.original_path|basename }} — {{ file.device_name }} · {{ file.size|filesize }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          </div>
+          <button class="btn btn-primary btn-small" type="submit" data-action-submit>{{ icon('send', 14) }} Queue for phone</button>
+        </form>
+
+        <div class="remote-action-history">
+          <p class="remote-action-history-title">Recent actions</p>
+          {% if d.remote_actions %}
+          <ul>
+            {% for action in d.remote_actions %}
+            <li>
+              <span class="remote-action-name">{{ action.type.replace('_', ' ')|title }}</span>
+              <span class="remote-action-status status-{{ action.status }}">{{ action.status.replace('_', ' ')|title }}</span>
+              {% if action.result %}<span class="remote-action-result">{{ action.result }}</span>{% endif %}
+              {% if action.status == 'blocked' %}
+              <button class="btn btn-small" type="button" data-retry-action="{{ action.id }}">Retry</button>
+              {% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="remote-action-empty">No remote actions queued.</p>
+          {% endif %}
+        </div>
+      </div>
     </div>
   </section>
   {% endfor %}
@@ -114,6 +186,85 @@ document.querySelectorAll('.device-card').forEach(function (card) {
       var res = await window.hsJson('/devices/' + id + '/commands', 'POST', { type: btn.dataset.command });
       if (res.ok) {
         location.href = '/devices?notice=' + encodeURIComponent(btn.dataset.notice || 'Command queued.');
+      } else {
+        window.hsBusy(btn, false);
+        window.hsToast(res.message, 'error');
+      }
+    });
+  });
+
+  var actionForm = card.querySelector('[data-action-form]');
+  var actionType = actionForm.querySelector('[data-action-type]');
+  var actionFields = actionForm.querySelectorAll('[data-action-fields]');
+  var actionSubmit = actionForm.querySelector('[data-action-submit]');
+
+  function updateActionFields() {
+    actionFields.forEach(function (field) {
+      var active = field.dataset.actionFields === actionType.value;
+      field.hidden = !active;
+      field.querySelectorAll('[data-field]').forEach(function (input) {
+        input.required = active;
+      });
+    });
+  }
+
+  actionType.addEventListener('change', updateActionFields);
+  updateActionFields();
+
+  actionForm.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    if (actionSubmit.disabled) return;
+
+    var type = actionType.value;
+    var active = actionForm.querySelector('[data-action-fields="' + type + '"]');
+    var payload = {};
+    if (type === 'open_url') {
+      payload.url = active.querySelector('[data-field="url"]').value.trim();
+    } else if (type === 'share_text') {
+      payload.text = active.querySelector('[data-field="text"]').value;
+    } else if (type === 'compose_message') {
+      payload.recipient = active.querySelector('[data-field="recipient"]').value.trim();
+      payload.text = active.querySelector('[data-field="text"]').value;
+    } else if (type === 'open_file') {
+      var fileId = active.querySelector('[data-field="file_id"]').value;
+      payload.file_id = fileId ? Number(fileId) : 0;
+    }
+
+    var requiredInput = active && active.querySelector('[data-field]:required');
+    if (type === 'open_file' && !payload.file_id) {
+      window.hsToast('Choose a Library file first.', 'error');
+      return;
+    }
+    if (requiredInput && !requiredInput.checkValidity()) {
+      requiredInput.reportValidity();
+      return;
+    }
+    if ((type === 'share_text' || type === 'compose_message') && !payload.text.trim()) {
+      window.hsToast('Enter text to pass to the phone.', 'error');
+      return;
+    }
+
+    window.hsBusy(actionSubmit, true, 'Queueing…');
+    var res = await window.hsJson('/devices/' + id + '/actions', 'POST', {
+      type: type,
+      payload: payload
+    });
+    if (res.ok) {
+      location.href = '/devices?notice=' + encodeURIComponent('Remote action queued. It expires in 24 hours.');
+    } else {
+      window.hsBusy(actionSubmit, false);
+      window.hsToast(res.message, 'error');
+    }
+  });
+
+  card.querySelectorAll('[data-retry-action]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (btn.disabled) return;
+      window.hsBusy(btn, true, 'Retrying…');
+      var actionId = btn.dataset.retryAction;
+      var res = await window.hsJson('/devices/' + id + '/actions/' + actionId + '/retry', 'POST', {});
+      if (res.ok) {
+        location.href = '/devices?notice=' + encodeURIComponent('Action queued again for the phone.');
       } else {
         window.hsBusy(btn, false);
         window.hsToast(res.message, 'error');

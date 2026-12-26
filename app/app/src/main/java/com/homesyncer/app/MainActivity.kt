@@ -1,5 +1,10 @@
 package com.homesyncer.app
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -37,6 +42,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +60,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.homesyncer.app.sync.MediaPermissions
+import com.homesyncer.app.sync.RemoteActionNotifications
 import com.homesyncer.app.ui.AppViewModel
 import com.homesyncer.app.ui.HomeScreen
 import com.homesyncer.app.ui.SettingsScreen
@@ -97,6 +104,29 @@ private fun AppRoot(vm: AppViewModel) {
     val requestPermissions = {
         launcher.launch(MediaPermissions.requiredPermissions())
     }
+    var notificationPermissionGranted by remember {
+        mutableStateOf(RemoteActionNotifications.hasPermission(context))
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationPermissionGranted = granted
+        vm.requestSync()
+    }
+    val requestActionNotifications = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            )
+        }
+    }
 
     LaunchedEffect(message) {
         val text = message
@@ -111,6 +141,7 @@ private fun AppRoot(vm: AppViewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshPermissions()
+                notificationPermissionGranted = RemoteActionNotifications.hasPermission(context)
                 // Opening the app is an explicit sync trigger. Replacing a waiting
                 // retry clears WorkManager backoff; interrupted chunk uploads resume
                 // from the server's received_chunks list on the next run.
@@ -132,7 +163,12 @@ private fun AppRoot(vm: AppViewModel) {
         )
     } else {
         when (screen) {
-            "settings" -> SettingsScreen(vm = vm, onBack = { screen = "home" })
+            "settings" -> SettingsScreen(
+                vm = vm,
+                onBack = { screen = "home" },
+                notificationPermissionGranted = notificationPermissionGranted,
+                onEnableActionNotifications = requestActionNotifications
+            )
             else -> HomeScreen(
                 vm = vm,
                 onOpenSettings = { screen = "settings" },

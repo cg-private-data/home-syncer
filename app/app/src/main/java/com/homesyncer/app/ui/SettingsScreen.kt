@@ -62,7 +62,12 @@ import com.homesyncer.app.ui.theme.TextSecondary
 import com.homesyncer.app.util.ServerUrl
 
 @Composable
-fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun SettingsScreen(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    notificationPermissionGranted: Boolean,
+    onEnableActionNotifications: () -> Unit
+) {
     val servers by vm.servers.collectAsStateWithLifecycle()
     val activeServer by vm.activeServer.collectAsStateWithLifecycle()
     val activeState by vm.activeState.collectAsStateWithLifecycle()
@@ -192,6 +197,54 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     checked = hiddenIcon,
                     onCheckedChange = { vm.setHideIcon(it) }
                 )
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+        SectionLabel("REMOTE ACTIONS")
+        Spacer(Modifier.height(10.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = Card,
+            border = BorderStroke(1.dp, Border)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Action notifications",
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = if (notificationPermissionGranted) {
+                            "Remote actions from the PC can ask to open an app or pass data. Review each action here before continuing."
+                        } else {
+                            "Allow notifications to receive and review remote actions from the PC."
+                        },
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                if (notificationPermissionGranted) {
+                    Text(
+                        text = "Enabled",
+                        color = Good,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                } else {
+                    TextButton(onClick = onEnableActionNotifications) {
+                        Text("Enable", color = Accent)
+                    }
+                }
             }
         }
 

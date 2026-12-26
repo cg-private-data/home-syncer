@@ -24,6 +24,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -51,10 +52,38 @@ data class CommandDto(
 )
 
 @Serializable
+data class RemoteActionPayloadDto(
+    val url: String? = null,
+    val text: String? = null,
+    val recipient: String? = null,
+    @SerialName("file_id") val fileId: Long? = null,
+    @SerialName("file_name") val fileName: String? = null,
+    @SerialName("mime_type") val mimeType: String? = null,
+    val size: Long? = null
+)
+
+@Serializable
+data class RemoteActionDto(
+    val id: Long,
+    @SerialName("device_id") val deviceId: Long,
+    val type: String,
+    val status: String = "pending",
+    val result: String? = null,
+    val payload: RemoteActionPayloadDto = RemoteActionPayloadDto()
+)
+
+@Serializable
+data class RemoteActionStatusDto(
+    val status: String,
+    val detail: String? = null
+)
+
+@Serializable
 data class CheckinResponse(
     val device: DeviceDto,
     @SerialName("sync_rules") val syncRules: SyncRulesDto,
-    val commands: List<CommandDto> = emptyList()
+    val commands: List<CommandDto> = emptyList(),
+    val actions: List<RemoteActionDto> = emptyList()
 )
 
 @Serializable
@@ -208,6 +237,59 @@ class HomeSyncerApi(
 
     suspend fun ackCommand(deviceId: Long, commandId: Long) {
         requestText("POST", "/devices/$deviceId/commands/$commandId/ack", EMPTY_BODY)
+    }
+
+    suspend fun updateRemoteActionStatus(
+        deviceId: Long,
+        actionId: Long,
+        status: String,
+        detail: String? = null
+    ): RemoteActionDto = requestJson(
+        "POST",
+        "/devices/$deviceId/actions/$actionId/status",
+        jsonBody(RemoteActionStatusDto(status, detail))
+    )
+
+    suspend fun downloadFile(
+        fileId: Long,
+        destination: File,
+        expectedSize: Long? = null
+    ): String = withContext(Dispatchers.IO) {
+        require(fileId > 0) { "fileId must be positive" }
+        require(expectedSize == null || expectedSize >= 0) { "expectedSize cannot be negative" }
+        val request = Request.Builder()
+            .url("$baseUrl/files/$fileId/download?download=1")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw ApiException(response.code, response.body?.string().orEmpty())
+            }
+            val body = response.body
+                ?: throw ApiException(response.code, "empty file response", malformed = true)
+            destination.parentFile?.mkdirs()
+            if (expectedSize != null) {
+                if (body.contentLength() != expectedSize) {
+                    throw ApiException(502, "file size changed before download")
+                }
+                if ((destination.parentFile?.usableSpace ?: Long.MAX_VALUE) < expectedSize) {
+                    throw ApiException(507, "not enough storage for remote file")
+                }
+            }
+            var complete = false
+            try {
+                body.byteStream().use { input ->
+                    destination.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (expectedSize != null && destination.length() != expectedSize) {
+                    throw ApiException(502, "downloaded file size does not match")
+                }
+                complete = true
+                response.header("Content-Type") ?: "application/octet-stream"
+            } finally {
+                if (!complete) destination.delete()
+            }
+        }
     }
 
     suspend fun patchSyncRule(deviceId: Long, mediaType: String, enabled: Boolean): DeviceDto {

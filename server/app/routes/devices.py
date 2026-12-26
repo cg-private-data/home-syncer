@@ -2,7 +2,14 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from .. import services
-from ..schemas import CheckinRequest, CommandCreate, RegisterRequest, SyncRulesUpdate
+from ..schemas import (
+    CheckinRequest,
+    CommandCreate,
+    RegisterRequest,
+    RemoteActionCreate,
+    RemoteActionStatusUpdate,
+    SyncRulesUpdate,
+)
 from .deps import get_db
 from .web import render_devices_page, wants_html
 
@@ -45,6 +52,39 @@ def create_command(
 @router.get("/{device_id}/commands/pending")
 def get_pending_commands(device_id: int, session: Session = Depends(get_db)):
     return services.pending_commands(session, device_id)
+
+
+@router.get("/{device_id}/actions")
+def list_remote_actions(device_id: int, session: Session = Depends(get_db)):
+    return {"actions": services.recent_remote_actions(session, device_id)}
+
+
+@router.post("/{device_id}/actions", status_code=201)
+def create_remote_action(
+    device_id: int, payload: RemoteActionCreate, session: Session = Depends(get_db)
+):
+    return services.queue_remote_action(
+        session, device_id, payload.type, payload.payload
+    )
+
+
+@router.post("/{device_id}/actions/{action_id}/status")
+def update_remote_action_status(
+    device_id: int,
+    action_id: int,
+    payload: RemoteActionStatusUpdate,
+    session: Session = Depends(get_db),
+):
+    return services.update_remote_action_status(
+        session, device_id, action_id, payload.status, payload.detail
+    )
+
+
+@router.post("/{device_id}/actions/{action_id}/retry")
+def retry_remote_action(
+    device_id: int, action_id: int, session: Session = Depends(get_db)
+):
+    return services.retry_remote_action(session, device_id, action_id)
 
 
 @router.post("/{device_id}/commands/{command_id}/ack")

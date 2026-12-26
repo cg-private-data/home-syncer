@@ -182,6 +182,44 @@ def test_devices_page_empty(client):
     assert "No paired devices yet" in page.text
 
 
+def test_devices_page_queues_actions_and_shows_safe_status(client):
+    device_id = register(client, "Phone")
+    video = upload(
+        client,
+        device_id,
+        "/Movies/clip.mp4",
+        b"video bytes",
+        mime_type="video/mp4",
+    )
+    queued = client.post(
+        f"/devices/{device_id}/actions",
+        json={"type": "share_text", "payload": {"text": "private message body"}},
+    ).json()
+    client.post(
+        f"/devices/{device_id}/actions/{queued['id']}/status",
+        json={"status": "blocked", "detail": "notifications <script>disabled</script>"},
+    )
+
+    page = client.get("/devices", headers={"Accept": "text/html"})
+    assert page.status_code == 200
+    html = page.text
+    assert "Open a website or video link" in html
+    assert "Choose and launch an app" in html
+    assert "Compose an SMS" in html
+    assert "private message body" not in html
+    assert f'<option value="{video["id"]}">' in html
+    assert "clip.mp4" in html
+    assert "notifications &lt;script&gt;disabled&lt;/script&gt;" in html
+    assert "notifications <script>disabled</script>" not in html
+    assert f'data-retry-action="{queued["id"]}"' in html
+
+    retried = client.post(f"/devices/{device_id}/actions/{queued['id']}/retry")
+    assert retried.status_code == 200
+    retried_page = client.get("/devices", headers={"Accept": "text/html"}).text
+    assert "notifications disabled" not in retried_page
+    assert f'data-retry-action="{queued["id"]}"' not in retried_page
+
+
 def test_download_serves_media_inline_and_as_attachment(client):
     device_id = register(client)
     photo = upload(

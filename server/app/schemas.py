@@ -52,6 +52,16 @@ class CommandCreate(BaseModel):
     type: Literal["rescan", "pause", "resume", "unhide", "forget"]
 
 
+class RemoteActionCreate(BaseModel):
+    type: Literal["open_url", "launch_app", "share_text", "compose_message", "open_file"]
+    payload: dict[str, object]
+
+
+class RemoteActionStatusUpdate(BaseModel):
+    status: Literal["blocked", "handed_off", "declined", "failed"]
+    detail: str | None = Field(default=None, max_length=200)
+
+
 class CheckinRequest(BaseModel):
     hidden_icon: StrictBool | None = None
     paused: StrictBool | None = None
