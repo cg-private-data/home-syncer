@@ -12,6 +12,10 @@ import com.homesyncer.app.data.SyncedMediaEntity
 import com.homesyncer.app.network.ApiException
 import com.homesyncer.app.network.HomeSyncerApi
 import com.homesyncer.app.recovery.IconHider
+import com.homesyncer.app.tor.TorLease
+import com.homesyncer.app.tor.TorManager
+import com.homesyncer.app.tor.TorUnavailableException
+import com.homesyncer.app.util.ServerUrl
 import java.io.EOFException
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -49,6 +53,19 @@ class SyncEngine(
         var state = db.serverStateDao().get(url)
             ?: ServerStateEntity(serverUrl = url).also { db.serverStateDao().upsert(it) }
         if (state.revoked) return SyncOutcome.SUCCESS
+        val torLease: TorLease? = if (ServerUrl.isOnion(url)) {
+            try {
+                TorManager.acquire(appContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: TorUnavailableException) {
+                Log.w(TAG, "tor_unavailable url=$url message=${e.message}")
+                markError(url, SyncErrors.TOR_UNAVAILABLE)
+                return SyncOutcome.RETRY
+            }
+        } else {
+            null
+        }
         val api = HomeSyncerApi(url)
 
         return try {
@@ -193,6 +210,8 @@ class SyncEngine(
             Log.e(TAG, "sync_error url=$url", e)
             markError(url, SyncErrors.UNEXPECTED)
             SyncOutcome.RETRY
+        } finally {
+            torLease?.close()
         }
     }
 

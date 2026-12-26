@@ -36,6 +36,18 @@ object ServerUrl {
         return normalized.substringAfter("://").substringBefore("/").trimEnd('/')
     }
 
+    fun isOnionHost(host: String?): Boolean =
+        host != null && host.endsWith(".onion", ignoreCase = true)
+
+    fun isOnion(url: String): Boolean {
+        val normalized = normalize(url) ?: return false
+        return try {
+            isOnionHost(URI(normalized).host)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun displayName(url: String, defaultUrl: String): String =
         if (normalize(url) == normalize(defaultUrl)) "Home PC" else host(url)
 }

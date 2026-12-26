@@ -16,6 +16,11 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
+        ndk {
+            // tor-android ships native Tor binaries for four ABIs; phones use ARM.
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
+
         val configuredUrl = (project.findProperty("homesyncer.serverUrl") as String?)
             ?: "http://192.168.10.26:8000"
         val configuredRemoteUrl = (project.findProperty("homesyncer.remoteUrl") as String?)
@@ -76,6 +81,11 @@ dependencies {
     kapt("androidx.room:room-compiler:2.6.1")
 
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+
+    implementation("info.guardianproject:tor-android:0.4.9.5") {
+        // Keep this app's Kotlin 1.9 runtime instead of the library's newer declaration.
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    }
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")

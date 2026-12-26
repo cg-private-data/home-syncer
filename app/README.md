@@ -11,6 +11,7 @@ set on the PC, executes remote commands, and can hide its launcher icon.
 - Room 2.6.1 (local `servers`, `server_states`, `pending_uploads`, `synced_media` tables)
 - WorkManager 2.9.1 (60-minute periodic job + one-time immediate sync, network constraint, exponential backoff)
 - OkHttp 4.12 + kotlinx.serialization
+- `info.guardianproject:tor-android:0.4.9.5` for embedded Tor SOCKS routing
 - minSdk 26, target/compileSdk 34, JDK 17 bytecode
 
 ## Requirements
@@ -83,12 +84,18 @@ contacts and never deletes or edits your media.
 
 - **Scheduling:** `HomeSyncerApp` enqueues a unique periodic WorkManager job every 60
   minutes and an immediate one-time job on launch/resume, app start, settings changes,
-  server switch, and recovery-code unhide. Jobs require network connectivity and retry
-  with exponential backoff on failure. There is no foreground service and no persistent
+  server switch, and recovery-code unhide. `BootReceiver` restores that schedule after
+  `BOOT_COMPLETED` or an app update. Jobs require network connectivity and retry with
+  exponential backoff on failure. There is no foreground service and no persistent
   notification, so Android may delay runs in Doze; nothing needs to stay open. Battery and
   heat are kept low by the hourly cadence, a 3-minute cap on upload work per run, and a
-  150 ms pause between uploaded 1 MiB chunks. WorkManager persists the periodic job and
-  reschedules it after reboot without opening the app.
+  150 ms pause between uploaded 1 MiB chunks.
+- **Embedded Tor:** on `.onion` servers, `TorManager` binds the bundled `TorService`, waits
+  up to 120 seconds for the first Tor circuit, and exposes its local SOCKS port to OkHttp.
+  LAN and all non-onion hosts use direct HTTP without Tor. The Tor binding is reference
+  counted and released after the sync or settings operation ends. If bootstrap times out,
+  crashes, or the network is unavailable, sync persists a retryable Tor error and releases
+  the binding. No separate Orbot app or VPN permission is required.
 - **Check-in:** each run calls `POST /devices/{id}/checkin` with the current
   `hidden_icon` and `paused` flags. The response supplies authoritative `sync_rules` and
   pending `commands`.
@@ -186,12 +193,13 @@ and it is not a security boundary — use Android's screen lock for that.
 
 ## Network and security
 
-At home the phone reaches the PC over the LAN (`http://192.168.10.26:8000`); away from home
-it uses the Tor onion address with Orbot connected. `usesCleartextTraffic="true"` is
-enabled because the app talks plain HTTP over the LAN and through Tor's local tunnel;
-Tor encrypts the onion traffic end to end. The server has no authentication by design for
-this MVP — anyone with the onion address or LAN access can reach it, so do not share the
-address or expose port 8000 to the public internet. `allowBackup="false"` keeps the local
+At home the phone reaches the PC over the LAN (`http://192.168.10.26:8000`). Away from
+home it uses the Tor onion address and the embedded `tor-android` service — no Orbot or
+VPN app is required. Only `.onion` requests use the local SOCKS proxy; LAN HTTP stays
+direct. `usesCleartextTraffic="true"` is enabled because the app uses plain HTTP over the
+LAN and to the local Tor proxy; Tor encrypts the onion traffic end to end. The server has
+no authentication by design for this MVP — anyone with the onion address or LAN access
+can reach it, so do not share the address or expose port 8000 to the public internet. `allowBackup="false"` keeps the local
 database and server URLs out of Android cloud backups.
 
 ## Tests
@@ -203,7 +211,8 @@ cd app
 
 JVM unit tests cover:
 
-- `ServerUrlTest` — normalization, rejection of unsafe URLs, host/display names
+- `ServerUrlTest` — normalization, rejection of unsafe URLs, onion-host detection, host/display names
+- `TorProxyTest` — SOCKS routing only for `.onion` hosts, direct LAN fallback, Tor-only timeout differences
 - `DefaultServersTest` — paired default LAN and onion server URLs
 - `HashUtilTest` — SHA-256 known vectors and streaming
 - `ChunkedUploaderTest` — chunk planning, ordered upload, skipping received chunks on
@@ -215,7 +224,7 @@ JVM unit tests cover:
 - `RelativeTimeTest` — Home "Last synced" formatting
 - `OutgoingCallReceiverTest` — recovery-code matching for the secondary outgoing-call path
 
-26 JVM unit tests total.
+30 JVM unit tests total.
 
 Full build:
 

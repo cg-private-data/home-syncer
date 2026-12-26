@@ -5,6 +5,7 @@ import com.homesyncer.app.network.ApiException
 /** User-facing wording and retry policy for sync failures. */
 object SyncErrors {
     const val UNREACHABLE = "Can't reach the PC"
+    const val TOR_UNAVAILABLE = "Tor isn't ready yet. Will try again."
     const val UNEXPECTED = "Sync failed unexpectedly"
     const val SCAN_FAILED = "Couldn't read media from this phone"
     const val MEDIA_ACCESS_OFF = "Media access is off on this phone"

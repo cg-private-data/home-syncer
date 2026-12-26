@@ -13,6 +13,9 @@ import com.homesyncer.app.recovery.IconHider
 import com.homesyncer.app.sync.MediaPermissions
 import com.homesyncer.app.sync.SyncErrors
 import com.homesyncer.app.sync.SyncScheduler
+import com.homesyncer.app.tor.TorLease
+import com.homesyncer.app.tor.TorManager
+import com.homesyncer.app.tor.TorUnavailableException
 import com.homesyncer.app.util.ServerUrl
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -198,7 +201,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = "Still connecting to your PC. Try again in a moment."
                 return@launch
             }
+            var torLease: TorLease? = null
             try {
+                if (ServerUrl.isOnion(server.url)) {
+                    torLease = TorManager.acquire(app)
+                }
                 val device = HomeSyncerApi(server.url).patchSyncRule(deviceId, mediaType, enabled)
                 val rules = device.syncRules
                 if (rules != null) {
@@ -213,6 +220,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 SyncScheduler.enqueueImmediate(app, replace = true)
+            } catch (e: TorUnavailableException) {
+                _message.value = "Tor isn't ready yet. Try again in a moment."
             } catch (e: ApiException) {
                 when {
                     e.code == 403 -> {
@@ -252,6 +261,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = "Can't reach the PC. Setting not saved."
             } catch (e: Exception) {
                 _message.value = "Couldn't save the setting. Try again."
+            } finally {
+                torLease?.close()
             }
         }
     }

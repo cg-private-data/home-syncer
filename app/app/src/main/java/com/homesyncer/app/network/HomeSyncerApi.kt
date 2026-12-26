@@ -2,6 +2,8 @@
 
 package com.homesyncer.app.network
 
+import com.homesyncer.app.tor.TorManager
+import com.homesyncer.app.util.ServerUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
@@ -146,7 +148,7 @@ class ApiException(
 
 class HomeSyncerApi(
     baseUrl: String,
-    private val client: OkHttpClient = defaultClient()
+    private val client: OkHttpClient = defaultClient(baseUrl)
 ) {
     private val baseUrl = baseUrl.trimEnd('/')
     private val json = Json {
@@ -262,10 +264,26 @@ class HomeSyncerApi(
         private val OCTET_STREAM = "application/octet-stream".toMediaType()
         private val EMPTY_BODY = ByteArray(0).toRequestBody(null)
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
+        fun defaultClient(baseUrl: String = ""): OkHttpClient =
+            if (ServerUrl.isOnion(baseUrl)) onionClient() else directClient()
+
+        fun directClient(): OkHttpClient = baseClient(10, 120, 60)
+
+        fun onionClient(
+            portProvider: () -> Int? = { TorManager.socksPortOrNull() }
+        ): OkHttpClient = baseClient(30, 180, 180)
+            .newBuilder()
+            .proxySelector(TorProxy.proxySelector(portProvider))
+            .build()
+
+        private fun baseClient(
+            connectSeconds: Long,
+            readSeconds: Long,
+            writeSeconds: Long
+        ): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(connectSeconds, TimeUnit.SECONDS)
+            .readTimeout(readSeconds, TimeUnit.SECONDS)
+            .writeTimeout(writeSeconds, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }
